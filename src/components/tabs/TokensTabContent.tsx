@@ -235,6 +235,21 @@ export default function TokensTabContent() {
   };
 
   // Get available resources for selected product
+  /**
+   * Environments a secret can be limited to: the selected product's own (staging, development and so on), or with no product selected,
+   * every environment the workspace's products and defaults have. The workspace defaults alone miss product environments such as stg.
+   */
+  const environmentOptions = useMemo(() => {
+    const source = selectedProductDetails?.envs?.length
+      ? selectedProductDetails.envs
+      : [...(currentWorkspace?.defaultEnvs ?? []), ...products.flatMap((product) => product.envs ?? [])];
+    const options = new Map<string, string>();
+    for (const env of source as Array<{ slug?: string; env_name?: string; deleted?: boolean }>) {
+      if (env?.slug && !env.deleted && !options.has(env.slug)) options.set(env.slug, env.env_name || env.slug);
+    }
+    return [...options].map(([slug, env_name]) => ({ slug, env_name }));
+  }, [selectedProductDetails, currentWorkspace?.defaultEnvs, products]);
+
   const availableResources = useMemo(() => {
     if (!selectedProductDetails) return [];
 
@@ -333,11 +348,6 @@ export default function TokensTabContent() {
 
     if (!newToken.name.trim()) {
       toast.error("Please enter a token key");
-      return;
-    }
-
-    if (newToken.scope.length === 0) {
-      toast.error("Please select at least one scope");
       return;
     }
 
@@ -1758,9 +1768,10 @@ const ductape = new Ductape({
             </div>
 
             <div className="space-y-4">
-              <Label>Scope *</Label>
+              <Label>Scope (optional)</Label>
               <p className="text-xs text-grey-600 -mt-2">
-                Select a product and then choose which resources this token can access
+                Leave empty to use this secret anywhere in the workspace, including in deployments. Choose resources to limit it to them;
+                a secret limited to a resource cannot be copied into a deployment.
               </p>
 
               {/* Product Selection */}
@@ -1862,10 +1873,10 @@ const ductape = new Ductape({
             <div className="space-y-2">
               <Label>Environments</Label>
               <p className="text-xs text-grey-600">
-                Select which environments this token can access
+                Select which environments this secret is for. Leave all unselected to use it in every environment.
               </p>
               <div className="flex gap-2 flex-wrap">
-                {currentWorkspace?.defaultEnvs?.map((env) => (
+                {environmentOptions.length ? environmentOptions.map((env) => (
                   <button
                     key={env.slug}
                     onClick={() => {
@@ -1883,7 +1894,7 @@ const ductape = new Ductape({
                   >
                     {env.env_name}
                   </button>
-                )) || (
+                )) : (
                   <p className="text-sm text-grey-600">
                     No environments configured
                   </p>
@@ -1902,7 +1913,7 @@ const ductape = new Ductape({
             <Button
               onClick={handleCreateToken}
               disabled={
-                !newToken.name || newToken.scope.length === 0 || loading
+                !newToken.name || loading
               }
             >
               {loading ? "Creating..." : "Create Token"}
