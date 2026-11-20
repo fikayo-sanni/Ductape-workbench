@@ -25,8 +25,6 @@ import {
   Brain,
   GitBranch,
   Search,
-  ChevronDown,
-  ChevronRight,
   RefreshCw,
   PanelLeftClose,
   PanelLeft,
@@ -35,7 +33,6 @@ import {
   LayoutTemplate,
   Activity,
   Home,
-  FileText,
   Trash2,
   Menu,
   KanbanSquare,
@@ -321,10 +318,6 @@ export default function ProductTabContent({
     ({overview: 'Overview', environments: 'Environments', observability: 'Observability', deployments: 'Deployments', ui: 'UI pieces', work: 'Work'} as Record<string, string>)[activeCategory] ||
     [...resourceCategories, rateLimitsCategory].find((c) => c.id === activeCategory)?.label ||
     'Overview';
-  // Which notification card is expanded to show templates inline (tag or null)
-  const [expandedNotificationTag, setExpandedNotificationTag] = useState<
-    string | null
-  >(null);
 
   // Mark state as restored after initial load
   useEffect(() => {
@@ -1766,9 +1759,6 @@ export default function ProductTabContent({
     };
 
     const detailText = getDetailText();
-    const isNotifications = category.id === 'notifications';
-    const isExpanded = isNotifications && expandedNotificationTag === item.tag;
-    const templates = isNotifications && item.messages ? item.messages : [];
 
     const openItem = () => {
       if (isCloudProvisioning) return;
@@ -1863,20 +1853,6 @@ export default function ProductTabContent({
               <span className="text-[10px] text-grey-600">+{itemEnvs.length - 3}</span>
             )}
           </div>
-        )}
-        {isNotifications && (
-          <button
-            type="button"
-            onClick={e => {
-              e.stopPropagation();
-              setExpandedNotificationTag(isExpanded ? null : item.tag);
-            }}
-            className="flex-shrink-0 flex items-center gap-1.5 text-xs font-medium text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded-md px-2 py-1 transition-colors"
-          >
-            <FileText className="h-3.5 w-3.5" />
-            Templates ({templates.length})
-            {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-          </button>
         )}
         {(isCloudProvisioning || isCloudProvisionFailed) && (
           <span
@@ -2087,139 +2063,10 @@ export default function ProductTabContent({
               </div>
             )}
 
-            {/* Notifications: Templates toggle - Responsive */}
-            {isNotifications && (
-              <button
-                type="button"
-                onClick={e => {
-                  e.stopPropagation();
-                  setExpandedNotificationTag(isExpanded ? null : item.tag);
-                }}
-                className="mt-1.5 sm:mt-2 flex items-center gap-1.5 sm:gap-2 text-[10px] sm:text-xs font-medium text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded-md px-1.5 sm:px-2 py-1 sm:py-1.5 transition-colors"
-              >
-                <FileText className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
-                <span className="hidden xs:inline">Templates</span>
-                <span className="xs:hidden">Templates</span>({templates.length})
-                {isExpanded ? (
-                  <ChevronDown className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
-                ) : (
-                  <ChevronRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
-                )}
-              </button>
-            )}
           </div>
         </div>
       </div>
     );
-
-    // For notifications, wrap card + expandable templates section in a container
-    if (isNotifications) {
-      return (
-        <div key={item._id} className="space-y-0">
-          {cardContent}
-          {isExpanded && (
-            <div
-              className={cn(
-                'border-l-2 border-blue-200 bg-blue-50/50 rounded-r-lg mt-1',
-                layout === 'list' && 'mb-2',
-                'ml-2 sm:ml-4 pl-2 sm:pl-4 py-2 sm:py-3 pr-2 sm:pr-4',
-              )}
-              onClick={e => e.stopPropagation()}
-            >
-              {/* Header Section - Responsive with better mobile handling */}
-              <div className="flex items-center justify-between mb-1.5 sm:mb-2 flex-wrap gap-1.5 sm:gap-2">
-                <div className="flex items-center gap-1.5 sm:gap-2">
-                  <span className="text-[10px] sm:text-xs font-semibold text-grey-600 uppercase tracking-wide">
-                    Templates
-                  </span>
-                  <span className="text-[9px] sm:text-[10px] text-grey-600 bg-grey-100 px-1.5 sm:px-2 py-0.5 rounded-full">
-                    {templates.length}
-                  </span>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className={cn(
-                    'h-5 sm:h-6 md:h-7',
-                    'text-[10px] sm:text-xs',
-                    'px-1.5 sm:px-2 md:px-3',
-                    'hover:bg-blue-100 transition-colors',
-                  )}
-                  onClick={e => {
-                    e.stopPropagation();
-                    handleOpenNotificationTemplate(item);
-                  }}
-                >
-                  <Plus className="h-2.5 w-2.5 sm:h-3 sm:w-3 md:h-3.5 md:w-3.5 mr-0.5 sm:mr-1" />
-                  <span className="hidden xs:inline">Create template</span>
-                  <span className="xs:hidden">Create</span>
-                </Button>
-              </div>
-
-              {/* Empty State - Responsive with better visual */}
-              {templates.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-2 sm:py-3 text-center">
-                  <FileText className="h-6 w-6 sm:h-8 sm:w-8 text-grey-600 mb-1 sm:mb-2 opacity-50" />
-                  <p className="text-[10px] sm:text-xs text-grey-600">
-                    No templates yet
-                  </p>
-                  <p className="text-[9px] sm:text-[10px] text-grey-600 mt-0.5">
-                    Create one to get started
-                  </p>
-                </div>
-              ) : (
-                /* Templates List - Responsive with better touch targets */
-                <ul className="space-y-1 sm:space-y-1.5">
-                  {templates.slice(0, 5).map((msg: any) => (
-                    <li key={msg.tag}>
-                      <button
-                        type="button"
-                        onClick={e => {
-                          e.stopPropagation();
-                          handleOpenNotificationTemplate(item, msg);
-                        }}
-                        className={cn(
-                          'w-full flex items-center gap-1.5 sm:gap-2 text-left',
-                          'px-2 sm:px-3 py-2 sm:py-2.5', // Larger touch target for mobile
-                          'rounded-md text-xs sm:text-sm',
-                          'text-grey-700 hover:bg-white hover:shadow-sm',
-                          'transition-all duration-200',
-                          'border border-transparent hover:border-grey-200',
-                          'active:bg-grey-50', // Active state for mobile
-                        )}
-                      >
-                        <FileText className="h-3 w-3 sm:h-3.5 sm:w-3.5 md:h-4 md:w-4 text-blue-500 flex-shrink-0" />
-                        <div className="flex-1 min-w-0">
-                          <div className="font-medium truncate text-[10px] sm:text-xs md:text-sm">
-                            {msg.name || msg.tag}
-                          </div>
-                          {msg.tag && (
-                            <div className="text-[8px] sm:text-[9px] text-grey-600 truncate sm:hidden">
-                              {msg.tag}
-                            </div>
-                          )}
-                        </div>
-                        <span className="text-[8px] sm:text-[10px] text-grey-600 truncate flex-shrink-0 hidden sm:inline">
-                          {msg.tag}
-                        </span>
-                        <ChevronRight className="h-3 w-3 text-grey-600 flex-shrink-0 hidden sm:block" />
-                      </button>
-                    </li>
-                  ))}
-                  {templates.length > 5 && (
-                    <li className="text-center pt-1">
-                      <span className="text-[9px] sm:text-[10px] text-grey-600">
-                        +{templates.length - 5} more templates
-                      </span>
-                    </li>
-                  )}
-                </ul>
-              )}
-            </div>
-          )}
-        </div>
-      );
-    }
 
     return <div key={item._id}>{cardContent}</div>;
   };
