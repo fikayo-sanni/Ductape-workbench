@@ -179,7 +179,7 @@ export default function NewNotificationTabContent({ data, tabId }: NewNotificati
   };
 
   const { mutateAsync: createNotification, isPending: isCreating } = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (envsPayload: any[]) => {
       if (!ductape) throw new Error('Product not initialized');
       if (!product?.tag) throw new Error('Product tag not found');
 
@@ -188,7 +188,7 @@ export default function NewNotificationTabContent({ data, tabId }: NewNotificati
         name: formData.name,
         tag: formData.tag,
         description: formData.description,
-        envs: envConfigs,
+        envs: envsPayload,
       };
 
       const notification = await ductape.notifications.create(payload);
@@ -239,43 +239,37 @@ export default function NewNotificationTabContent({ data, tabId }: NewNotificati
       return;
     }
 
-    // Debug: Show the complete notification object before sending
-    const envs = envConfigs.map(config => ({
-      slug: config.slug,
-      ...(selectedNotifiers.find(n => n.id === 'push')?.selected && config.push_notifications && {
-        push_notifications: config.push_notifications,
-      }),
-      ...(selectedNotifiers.find(n => n.id === 'email')?.selected && config.emails && {
-        emails: config.emails,
-      }),
-      ...(selectedNotifiers.find(n => n.id === 'sms')?.selected && config.sms && {
-        sms: config.sms,
-      }),
-      ...(selectedNotifiers.find(n => n.id === 'callback')?.selected && config.callbacks && {
-        callbacks: config.callbacks,
-      }),
-      ...(selectedNotifiers.find(n => n.id === 'slack')?.selected && config.slack && {
-        slack: config.slack,
-      }),
-      ...(selectedNotifiers.find(n => n.id === 'discord')?.selected && config.discord && {
-        discord: config.discord,
-      }),
-    }));
+    // Build envs containing only environments that have at least one configured channel
+    const envs = envConfigs
+      .map(config => ({
+        slug: config.slug,
+        ...(selectedNotifiers.find(n => n.id === 'push')?.selected && config.push_notifications && {
+          push_notifications: config.push_notifications,
+        }),
+        ...(selectedNotifiers.find(n => n.id === 'email')?.selected && config.emails && {
+          emails: config.emails,
+        }),
+        ...(selectedNotifiers.find(n => n.id === 'sms')?.selected && config.sms && {
+          sms: config.sms,
+        }),
+        ...(selectedNotifiers.find(n => n.id === 'callback')?.selected && config.callbacks && {
+          callbacks: config.callbacks,
+        }),
+        ...(selectedNotifiers.find(n => n.id === 'slack')?.selected && config.slack && {
+          slack: config.slack,
+        }),
+        ...(selectedNotifiers.find(n => n.id === 'discord')?.selected && config.discord && {
+          discord: config.discord,
+        }),
+      }))
+      .filter(env => Object.keys(env).length > 1);
 
-    const payload = {
-      name: formData.name,
-      tag: formData.tag,
-      description: formData.description,
-      envs,
-    };
+    if (envs.length === 0) {
+      toast.error('Please configure at least one environment');
+      return;
+    }
 
-    // alert(JSON.stringify(payload));
-    
-    // console.log('Complete notification payload:', JSON.stringify(payload, null, 2));
-
-    // return;
-    console.log('Complete notification payload:', JSON.stringify(payload, null, 2));
-    await createNotification();
+    await createNotification(envs);
   };
 
   const isStep1Complete = formData.name.trim() !== '' && formData.tag.trim() !== '';

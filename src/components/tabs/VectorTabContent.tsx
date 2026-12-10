@@ -1,14 +1,16 @@
-import { Boxes, Server, Link, Copy, Check, Eye, EyeOff, Loader2, CheckCircle, ArrowRight, Key as KeyIcon, Database as DatabaseIcon, Globe, Hash } from 'lucide-react';
-import { useState } from 'react';
+import { Boxes, Server, Link, Copy, Check, Eye, EyeOff, Loader2, CheckCircle, ArrowRight, Key as KeyIcon, Database as DatabaseIcon, Globe, Hash, Plus, Pencil } from 'lucide-react';
+import { useState, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import toast from 'react-hot-toast';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useSDKProxy } from '@/services/sdkProxy';
 import { useAuth } from '@/store/useAuth';
 import { useWorkbenchStore } from '@/stores/workbench-store';
+import AssetEnvEditorForm from '@/components/assets/AssetEnvEditorForm';
+import { normalizeProductEnvs, getUnconfiguredEnvs } from '@/utils/assetEnvironments';
 
 interface VectorTabContentProps {
   vector: any;
@@ -18,8 +20,11 @@ export default function VectorTabContent({ vector }: VectorTabContentProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showEndpoints, setShowEndpoints] = useState<Record<number, boolean>>({});
   const [showApiKeys, setShowApiKeys] = useState<Record<number, boolean>>({});
+  const [isAddingEnv, setIsAddingEnv] = useState(false);
+  const [editingEnvSlug, setEditingEnvSlug] = useState<string | null>(null);
   const { user, currentWorkspaceId } = useAuth();
   const { openTab } = useWorkbenchStore();
+  const queryClient = useQueryClient();
 
   // Initialize SDK Proxy
   const sdkProxy = useSDKProxy(
@@ -47,7 +52,47 @@ export default function VectorTabContent({ vector }: VectorTabContentProps) {
     enabled: !!sdkProxy && !!vector?.tag && !!vector?.productTag,
   });
 
+  const { data: productEnvsRaw } = useQuery({
+    queryKey: ['product-envs', vector?.productTag],
+    queryFn: async () => {
+      if (!sdkProxy || !vector?.productTag) return [];
+      return sdkProxy.product.environments.list(vector.productTag);
+    },
+    enabled: !!sdkProxy && !!vector?.productTag,
+  });
+
   const displayData = vectorData || vector;
+  const productEnvs = useMemo(
+    () => normalizeProductEnvs(productEnvsRaw ?? vector?.productEnvs),
+    [productEnvsRaw, vector?.productEnvs],
+  );
+  const unconfiguredEnvs = useMemo(
+    () => getUnconfiguredEnvs(productEnvs, displayData?.envs),
+    [productEnvs, displayData?.envs],
+  );
+
+  const { mutateAsync: saveEnv, isPending: isSavingEnv } = useMutation({
+    mutationFn: async (envPayload: Record<string, any>) => {
+      if (!sdkProxy || !vector?.productTag || !displayData?.tag) {
+        throw new Error('SDK proxy not initialized');
+      }
+      await sdkProxy.vector.update({
+        product: vector.productTag,
+        tag: displayData.tag,
+        envs: [envPayload],
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vector', vector?.productTag, vector?.tag] });
+      queryClient.invalidateQueries({ queryKey: ['vectors'] });
+      setIsAddingEnv(false);
+      setEditingEnvSlug(null);
+      toast.success('Vector environment saved');
+    },
+    onError: (err: any) => {
+      toast.error(err?.message || 'Failed to update vector environment');
+    },
+  });
 
   // Extract product info for header
   const product = vector?.productName && vector?.productTag ? {
@@ -258,25 +303,85 @@ export default function VectorTabContent({ vector }: VectorTabContentProps) {
         </div>
 
         {/* Vector Environments */}
-        {displayData.envs && displayData.envs.length > 0 && (
-          <div className="space-y-4">
-            <h2 className="text-lg font-semibold text-grey">Environment Connections</h2>
-            {displayData.envs.map((env: any, index: number) => (
-              <div key={index} className="bg-white rounded-xl border border-grey-400 p-6 shadow-sm">
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-semibold text-grey">Environment Connections</h2>
+              {productEnvs.length > 0 && (
+                <p className="text-xs text-grey-600 mt-0.5">
+                  {displayData.envs?.length || 0} of {productEnvs.length} product environments configured
+                </p>
+              )}
+            </div>
+            {unconfiguredEnvs.length > 0 && !isAddingEnv && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                onClick={() => {
+                  setEditingEnvSlug(null);
+                  setIsAddingEnv(true);
+                }}
+              >
+                <Plus className="h-4 w-4" />
+                Add Environment
+              </Button>
+            )}
+          </div>
+
+          {isAddingEnv && unconfiguredEnvs.length > 0 && (
+            <AssetEnvEditorForm
+              kind="vector"
+              mode="add"
+              envOptions={unconfiguredEnvs}
+              isSaving={isSavingEnv}
+              onCancel={() => setIsAddingEnv(false)}
+              onSubmit={saveEnv}
+            />
+          )}
+
+          {displayData.envs && displayData.envs.length > 0 && displayData.envs.map((env: any, index: number) => (
+            editingEnvSlug === env.slug ? (
+              <AssetEnvEditorForm
+                key={env.slug || index}
+                kind="vector"
+                mode="edit"
+                envOptions={productEnvs}
+                initialEnv={env}
+                isSaving={isSavingEnv}
+                onCancel={() => setEditingEnvSlug(null)}
+                onSubmit={saveEnv}
+              />
+            ) : (
+              <div key={env.slug || index} className="bg-white rounded-xl border border-grey-400 p-6 shadow-sm">
                 <div className="flex items-center justify-between mb-4">
                   <div className="flex items-center gap-2">
                     <Server className="h-5 w-5 text-primary" />
                     <h3 className="text-base font-semibold text-grey">{env.slug}</h3>
                   </div>
-                  <Button
-                    onClick={() => handleExploreVectors(env)}
-                    className="gap-2"
-                    size="sm"
-                  >
-                    <Boxes className="h-4 w-4" />
-                    Explore Vectors
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="gap-1.5"
+                      onClick={() => {
+                        setIsAddingEnv(false);
+                        setEditingEnvSlug(env.slug);
+                      }}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit
+                    </Button>
+                    <Button
+                      onClick={() => handleExploreVectors(env)}
+                      className="gap-2"
+                      size="sm"
+                    >
+                      <Boxes className="h-4 w-4" />
+                      Explore Vectors
+                      <ArrowRight className="h-4 w-4" />
+                    </Button>
+                  </div>
                 </div>
 
                 {env.description && (
@@ -453,9 +558,9 @@ export default function VectorTabContent({ vector }: VectorTabContentProps) {
                   </div>
                 )}
               </div>
-            ))}
-          </div>
-        )}
+            )
+          ))}
+        </div>
 
         {/* No environments message */}
         {(!displayData.envs || displayData.envs.length === 0) && (

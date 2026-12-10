@@ -45,6 +45,11 @@ interface EnvConfig {
   gcpAuthProviderX509CertUrl: string;
   gcpClientX509CertUrl: string;
   gcpUniverseDomain: string;
+  // Cloudinary
+  cloudinaryCloudName?: string;
+  cloudinaryApiKey?: string;
+  cloudinaryApiSecret?: string;
+  cloudinaryFolder?: string;
 }
 
 export default function NewStorageTabContent({ tabId, data }: NewStorageTabContentProps) {
@@ -123,6 +128,10 @@ export default function NewStorageTabContent({ tabId, data }: NewStorageTabConte
           gcpAuthProviderX509CertUrl: '',
           gcpClientX509CertUrl: '',
           gcpUniverseDomain: '',
+          cloudinaryCloudName: '',
+          cloudinaryApiKey: '',
+          cloudinaryApiSecret: '',
+          cloudinaryFolder: '',
         }))
       );
     }
@@ -159,6 +168,13 @@ export default function NewStorageTabContent({ tabId, data }: NewStorageTabConte
             client_x509_cert_url: env.gcpClientX509CertUrl,
             universe_domain: env.gcpUniverseDomain,
           },
+        };
+      case 'cloudinary':
+        return {
+          cloudName: env.cloudinaryCloudName || '',
+          apiKey: env.cloudinaryApiKey || '',
+          apiSecret: env.cloudinaryApiSecret || '',
+          ...(env.cloudinaryFolder ? { folder: env.cloudinaryFolder } : {}),
         };
       default:
         return {};
@@ -290,6 +306,10 @@ export default function NewStorageTabContent({ tabId, data }: NewStorageTabConte
         }
         if (env.type === 'GCP' && !env.gcpBucketName) {
           toast.error(`Please enter bucket name for ${env.env_name}`);
+          return;
+        }
+        if (env.type === 'Cloudinary' && (!env.cloudinaryCloudName?.trim() || !env.cloudinaryApiKey?.trim() || !env.cloudinaryApiSecret?.trim())) {
+          toast.error(`Please enter Cloudinary Cloud Name, API Key, and API Secret for ${env.env_name}`);
           return;
         }
       }
@@ -476,9 +496,61 @@ export default function NewStorageTabContent({ tabId, data }: NewStorageTabConte
                         <SelectItem value="AWS">AWS S3</SelectItem>
                         <SelectItem value="Azure">Azure Blob Storage</SelectItem>
                         <SelectItem value="GCP">Google Cloud Storage</SelectItem>
+                        <SelectItem value="Cloudinary">Cloudinary</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
+
+                  {/* Cloudinary Configuration */}
+                  {env.type === 'Cloudinary' && (
+                    <div className="space-y-4 pt-4 border-t border-grey-300">
+                      <div className="grid grid-cols-2 gap-4">
+                        <div>
+                          <Label htmlFor={`cloudinaryCloudName-${index}`} className="required">Cloud Name</Label>
+                          <Input
+                            id={`cloudinaryCloudName-${index}`}
+                            placeholder="your-cloud-name"
+                            value={env.cloudinaryCloudName || ''}
+                            onChange={(e) => updateEnvConfig(index, 'cloudinaryCloudName', e.target.value)}
+                            className="mt-2 bg-white"
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor={`cloudinaryFolder-${index}`}>Folder (optional)</Label>
+                          <Input
+                            id={`cloudinaryFolder-${index}`}
+                            placeholder="e.g., ductape/uploads"
+                            value={env.cloudinaryFolder || ''}
+                            onChange={(e) => updateEnvConfig(index, 'cloudinaryFolder', e.target.value)}
+                            className="mt-2 bg-white"
+                          />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-4">
+                        <div>
+                          <Label htmlFor={`cloudinaryApiKey-${index}`} className="required">API Key</Label>
+                          <Input
+                            id={`cloudinaryApiKey-${index}`}
+                            placeholder="123456789012345"
+                            value={env.cloudinaryApiKey || ''}
+                            onChange={(e) => updateEnvConfig(index, 'cloudinaryApiKey', e.target.value)}
+                            className="mt-2 bg-white"
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor={`cloudinaryApiSecret-${index}`} className="required">API Secret</Label>
+                          <Input
+                            id={`cloudinaryApiSecret-${index}`}
+                            type={showSecretKeys[`${env.slug}-cloudinarySecret`] ? 'text' : 'password'}
+                            placeholder="Your Cloudinary API secret"
+                            value={env.cloudinaryApiSecret || ''}
+                            onChange={(e) => updateEnvConfig(index, 'cloudinaryApiSecret', e.target.value)}
+                            className="mt-2 bg-white"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   {/* AWS Configuration */}
                   {env.type === 'AWS' && (

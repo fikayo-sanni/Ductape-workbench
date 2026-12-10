@@ -1,12 +1,15 @@
-import { MessageSquare, Loader2, Server, Database, CloudCog, CheckCircle, Eye, EyeOff, Activity, ArrowRight } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
+import { MessageSquare, Loader2, Server, Database, CloudCog, CheckCircle, Eye, EyeOff, Activity, ArrowRight, Plus, Pencil } from 'lucide-react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
+import toast from 'react-hot-toast';
 import { useSDKProxy } from '@/services/sdkProxy';
 import { useAuth } from '@/store/useAuth';
 import { useWorkbenchStore } from '@/stores/workbench-store';
+import AssetEnvEditorForm from '@/components/assets/AssetEnvEditorForm';
+import { normalizeProductEnvs, getUnconfiguredEnvs } from '@/utils/assetEnvironments';
 
 interface MessageBrokerTabContentProps {
   messageBroker: any;
@@ -33,8 +36,11 @@ export default function MessageBrokerTabContent({ messageBroker }: MessageBroker
 
   const { user, currentWorkspaceId } = useAuth();
   const { openTab } = useWorkbenchStore();
+  const queryClient = useQueryClient();
   const productTag = messageBroker?.productTag;
   const [showCredentials, setShowCredentials] = useState<Record<string, boolean>>({});
+  const [isAddingEnv, setIsAddingEnv] = useState(false);
+  const [editingEnvSlug, setEditingEnvSlug] = useState<string | null>(null);
 
   // Initialize SDK Proxy
   const sdkProxy = useSDKProxy(
@@ -61,7 +67,45 @@ export default function MessageBrokerTabContent({ messageBroker }: MessageBroker
     enabled: !!sdkProxy && !!productTag && !!messageBroker?.tag,
   });
 
+  const { data: productEnvsRaw } = useQuery({
+    queryKey: ['product-envs', productTag],
+    queryFn: async () => {
+      if (!sdkProxy || !productTag) return [];
+      return sdkProxy.product.environments.list(productTag);
+    },
+    enabled: !!sdkProxy && !!productTag,
+  });
+
   const displayData = messageBrokerData || messageBroker;
+  const productEnvs = useMemo(
+    () => normalizeProductEnvs(productEnvsRaw ?? messageBroker?.productEnvs),
+    [productEnvsRaw, messageBroker?.productEnvs],
+  );
+  const unconfiguredEnvs = useMemo(
+    () => getUnconfiguredEnvs(productEnvs, displayData?.envs),
+    [productEnvs, displayData?.envs],
+  );
+
+  const { mutateAsync: saveEnv, isPending: isSavingEnv } = useMutation({
+    mutationFn: async (envPayload: Record<string, any>) => {
+      if (!sdkProxy || !productTag || !displayData?.tag) {
+        throw new Error('SDK proxy not initialized');
+      }
+      await sdkProxy.messageBrokers.update(productTag, displayData.tag, {
+        envs: [envPayload],
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['message-broker', productTag, messageBroker?.tag] });
+      queryClient.invalidateQueries({ queryKey: ['messageBrokers'] });
+      setIsAddingEnv(false);
+      setEditingEnvSlug(null);
+      toast.success('Message broker environment saved');
+    },
+    onError: (err: any) => {
+      toast.error(err?.message || 'Failed to update message broker environment');
+    },
+  });
 
   // Extract product info for header
   const product = messageBroker?.productName && messageBroker?.productTag ? {
@@ -197,17 +241,66 @@ export default function MessageBrokerTabContent({ messageBroker }: MessageBroker
         </div>
 
         {/* Environment Configurations */}
-        {displayData.envs && displayData.envs.length > 0 ? (
-          <div className="space-y-4">
-            <h2 className="text-lg font-semibold text-grey">Environment Configurations</h2>
-            {displayData.envs.map((env: any, index: number) => {
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-semibold text-grey">Environment Configurations</h2>
+              {productEnvs.length > 0 && (
+                <p className="text-xs text-grey-600 mt-0.5">
+                  {displayData.envs?.length || 0} of {productEnvs.length} product environments configured
+                </p>
+              )}
+            </div>
+            {unconfiguredEnvs.length > 0 && !isAddingEnv && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                onClick={() => {
+                  setEditingEnvSlug(null);
+                  setIsAddingEnv(true);
+                }}
+              >
+                <Plus className="h-4 w-4" />
+                Add Environment
+              </Button>
+            )}
+          </div>
+
+          {isAddingEnv && unconfiguredEnvs.length > 0 && (
+            <AssetEnvEditorForm
+              kind="messageBroker"
+              mode="add"
+              envOptions={unconfiguredEnvs}
+              isSaving={isSavingEnv}
+              onCancel={() => setIsAddingEnv(false)}
+              onSubmit={saveEnv}
+            />
+          )}
+
+          {displayData.envs && displayData.envs.length > 0 ? (
+            displayData.envs.map((env: any, index: number) => {
+              if (editingEnvSlug === env.slug) {
+                return (
+                  <AssetEnvEditorForm
+                    key={env.slug || index}
+                    kind="messageBroker"
+                    mode="edit"
+                    envOptions={productEnvs}
+                    initialEnv={env}
+                    isSaving={isSavingEnv}
+                    onCancel={() => setEditingEnvSlug(null)}
+                    onSubmit={saveEnv}
+                  />
+                );
+              }
               const config = env.config || {};
               const brokerType = env.type || '';
               const { Icon, color, bgColor } = getBrokerTypeIcon(brokerType);
               const envKey = `${env.slug}-${index}`;
 
               return (
-                <div key={index} className="bg-white rounded-xl border border-grey-400 p-6 shadow-sm">
+                <div key={env.slug || index} className="bg-white rounded-xl border border-grey-400 p-6 shadow-sm">
                   <div className="flex items-center justify-between mb-4">
                     <div className="flex items-center gap-2">
                       <div className={`w-8 h-8 rounded-lg ${bgColor} flex items-center justify-center`}>
@@ -218,15 +311,29 @@ export default function MessageBrokerTabContent({ messageBroker }: MessageBroker
                         {getBrokerTypeName(brokerType)}
                       </span>
                     </div>
-                    <Button
-                      onClick={() => handleViewEvents(env)}
-                      className="gap-2"
-                      size="sm"
-                    >
-                      <Activity className="h-4 w-4" />
-                      View Events
-                      <ArrowRight className="h-4 w-4" />
-                    </Button>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="gap-1.5"
+                        onClick={() => {
+                          setIsAddingEnv(false);
+                          setEditingEnvSlug(env.slug);
+                        }}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        Edit
+                      </Button>
+                      <Button
+                        onClick={() => handleViewEvents(env)}
+                        className="gap-2"
+                        size="sm"
+                      >
+                        <Activity className="h-4 w-4" />
+                        View Events
+                        <ArrowRight className="h-4 w-4" />
+                      </Button>
+                    </div>
                   </div>
 
                   <div className="space-y-3">
@@ -295,17 +402,17 @@ export default function MessageBrokerTabContent({ messageBroker }: MessageBroker
                   </div>
                 </div>
               );
-            })}
-          </div>
-        ) : (
-          <div className="bg-white rounded-xl border border-grey-400 p-12 shadow-sm text-center">
-            <MessageSquare className="h-12 w-12 text-grey-600 mx-auto mb-3" />
-            <h3 className="text-lg font-semibold text-grey mb-2">No Environments Configured</h3>
-            <p className="text-sm text-grey-600">
-              This message broker doesn't have any environment configurations yet.
-            </p>
-          </div>
-        )}
+            })
+          ) : (
+            <div className="bg-white rounded-xl border border-grey-400 p-12 shadow-sm text-center">
+              <MessageSquare className="h-12 w-12 text-grey-600 mx-auto mb-3" />
+              <h3 className="text-lg font-semibold text-grey mb-2">No Environments Configured</h3>
+              <p className="text-sm text-grey-600">
+                This message broker doesn't have any environment configurations yet.
+              </p>
+            </div>
+          )}
+        </div>
 
         {/* Info Box */}
         <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">

@@ -25,6 +25,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   cloudflare: 'Cloudflare',
   mongodb_atlas: 'Atlas',
   neo4j_aura: 'Aura',
+  cloudinary: 'Cloudinary',
 };
 
 function providerBadgeClass(provider: string) {
@@ -41,6 +42,8 @@ function providerBadgeClass(provider: string) {
       return 'bg-emerald-500/10 text-emerald-700';
     case 'neo4j_aura':
       return 'bg-lime-500/10 text-lime-800';
+    case 'cloudinary':
+      return 'bg-indigo-500/10 text-indigo-700';
     default:
       return 'bg-grey-100 text-grey-600';
   }

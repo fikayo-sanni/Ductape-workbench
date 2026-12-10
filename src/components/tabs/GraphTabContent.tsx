@@ -1,14 +1,17 @@
-import { Share2, Server, Link, Copy, Check, Eye, EyeOff, Loader2, CheckCircle, ArrowRight, Network, User, Key as KeyIcon, Database as DatabaseIcon, Globe } from 'lucide-react';
-import { useState } from 'react';
+import { Share2, Server, Link, Copy, Check, Eye, EyeOff, Loader2, CheckCircle, ArrowRight, Network, User, Key as KeyIcon, Database as DatabaseIcon, Globe, Plus, Pencil } from 'lucide-react';
+import { useState, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import toast from 'react-hot-toast';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useGraphProxy } from '@/services/graphProxy';
+import { useSDKProxy } from '@/services/sdkProxy';
 import { useAuth } from '@/store/useAuth';
 import { useWorkbenchStore } from '@/stores/workbench-store';
+import AssetEnvEditorForm from '@/components/assets/AssetEnvEditorForm';
+import { normalizeProductEnvs, getUnconfiguredEnvs } from '@/utils/assetEnvironments';
 
 interface GraphTabContentProps {
   graph: any;
@@ -18,20 +21,24 @@ export default function GraphTabContent({ graph }: GraphTabContentProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showConnections, setShowConnections] = useState<Record<number, boolean>>({});
   const [showPasswords, setShowPasswords] = useState<Record<number, boolean>>({});
+  const [isAddingEnv, setIsAddingEnv] = useState(false);
+  const [editingEnvSlug, setEditingEnvSlug] = useState<string | null>(null);
   const { user, currentWorkspaceId } = useAuth();
   const { openTab } = useWorkbenchStore();
+  const queryClient = useQueryClient();
 
-  // Initialize Graph Proxy
-  const graphProxy = useGraphProxy(
-    graph?.productTag && user?._id
-      ? {
-          workspace_id: currentWorkspaceId || '',
-          user_id: user._id || '',
-          token: user.auth_token || '',
-          public_key: user.public_key || '',
-        }
-      : null
-  );
+  const proxyConfig = graph?.productTag && user?._id
+    ? {
+        workspace_id: currentWorkspaceId || '',
+        user_id: user._id || '',
+        token: user.auth_token || '',
+        public_key: user.public_key || '',
+      }
+    : null;
+
+  // Initialize Graph Proxy & SDK Proxy
+  const graphProxy = useGraphProxy(proxyConfig);
+  const sdkProxy = useSDKProxy(proxyConfig);
 
   // Fetch graph details from Graph Proxy
   const { data: graphData, isLoading } = useQuery({
@@ -47,7 +54,45 @@ export default function GraphTabContent({ graph }: GraphTabContentProps) {
     enabled: !!graphProxy && !!graph?.tag && !!graph?.productTag,
   });
 
+  const { data: productEnvsRaw } = useQuery({
+    queryKey: ['product-envs', graph?.productTag],
+    queryFn: async () => {
+      if (!sdkProxy || !graph?.productTag) return [];
+      return sdkProxy.product.environments.list(graph.productTag);
+    },
+    enabled: !!sdkProxy && !!graph?.productTag,
+  });
+
   const displayData = graphData || graph;
+  const productEnvs = useMemo(
+    () => normalizeProductEnvs(productEnvsRaw ?? graph?.productEnvs),
+    [productEnvsRaw, graph?.productEnvs],
+  );
+  const unconfiguredEnvs = useMemo(
+    () => getUnconfiguredEnvs(productEnvs, displayData?.envs),
+    [productEnvs, displayData?.envs],
+  );
+
+  const { mutateAsync: saveEnv, isPending: isSavingEnv } = useMutation({
+    mutationFn: async (envPayload: Record<string, any>) => {
+      if (!graphProxy || !graph?.productTag || !displayData?.tag) {
+        throw new Error('Graph proxy not initialized');
+      }
+      await graphProxy.graph.update(graph.productTag, displayData.tag, {
+        envs: [envPayload],
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['graph', graph?.productTag, graph?.tag] });
+      queryClient.invalidateQueries({ queryKey: ['graphs'] });
+      setIsAddingEnv(false);
+      setEditingEnvSlug(null);
+      toast.success('Graph environment saved');
+    },
+    onError: (err: any) => {
+      toast.error(err?.message || 'Failed to update graph environment');
+    },
+  });
 
   // Extract product info for header
   const product = graph?.productName && graph?.productTag ? {
@@ -220,25 +265,85 @@ export default function GraphTabContent({ graph }: GraphTabContentProps) {
         </div>
 
         {/* Graph Environments */}
-        {displayData.envs && displayData.envs.length > 0 && (
-          <div className="space-y-4">
-            <h2 className="text-lg font-semibold text-grey">Environment Connections</h2>
-            {displayData.envs.map((env: any, index: number) => (
-              <div key={index} className="bg-white rounded-xl border border-grey-400 p-6 shadow-sm">
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-semibold text-grey">Environment Connections</h2>
+              {productEnvs.length > 0 && (
+                <p className="text-xs text-grey-600 mt-0.5">
+                  {displayData.envs?.length || 0} of {productEnvs.length} product environments configured
+                </p>
+              )}
+            </div>
+            {unconfiguredEnvs.length > 0 && !isAddingEnv && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                onClick={() => {
+                  setEditingEnvSlug(null);
+                  setIsAddingEnv(true);
+                }}
+              >
+                <Plus className="h-4 w-4" />
+                Add Environment
+              </Button>
+            )}
+          </div>
+
+          {isAddingEnv && unconfiguredEnvs.length > 0 && (
+            <AssetEnvEditorForm
+              kind="graph"
+              mode="add"
+              envOptions={unconfiguredEnvs}
+              isSaving={isSavingEnv}
+              onCancel={() => setIsAddingEnv(false)}
+              onSubmit={saveEnv}
+            />
+          )}
+
+          {displayData.envs && displayData.envs.length > 0 && displayData.envs.map((env: any, index: number) => (
+            editingEnvSlug === env.slug ? (
+              <AssetEnvEditorForm
+                key={env.slug || index}
+                kind="graph"
+                mode="edit"
+                envOptions={productEnvs}
+                initialEnv={env}
+                isSaving={isSavingEnv}
+                onCancel={() => setEditingEnvSlug(null)}
+                onSubmit={saveEnv}
+              />
+            ) : (
+              <div key={env.slug || index} className="bg-white rounded-xl border border-grey-400 p-6 shadow-sm">
                 <div className="flex items-center justify-between mb-4">
                   <div className="flex items-center gap-2">
                     <Server className="h-5 w-5 text-primary" />
                     <h3 className="text-base font-semibold text-grey">{env.slug}</h3>
                   </div>
-                  <Button
-                    onClick={() => handleViewGraph(env)}
-                    className="gap-2"
-                    size="sm"
-                  >
-                    <Network className="h-4 w-4" />
-                    Explore Graph
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="gap-1.5"
+                      onClick={() => {
+                        setIsAddingEnv(false);
+                        setEditingEnvSlug(env.slug);
+                      }}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit
+                    </Button>
+                    <Button
+                      onClick={() => handleViewGraph(env)}
+                      className="gap-2"
+                      size="sm"
+                    >
+                      <Network className="h-4 w-4" />
+                      Explore Graph
+                      <ArrowRight className="h-4 w-4" />
+                    </Button>
+                  </div>
                 </div>
 
                 {env.description && (
@@ -413,9 +518,9 @@ export default function GraphTabContent({ graph }: GraphTabContentProps) {
                   </div>
                 )}
               </div>
-            ))}
-          </div>
-        )}
+            )
+          ))}
+        </div>
 
         {/* Empty State */}
         {(!displayData.envs || displayData.envs.length === 0) && (

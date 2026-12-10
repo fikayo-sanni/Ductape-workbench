@@ -181,6 +181,10 @@ export default function CloudConnectionsSettings({
   const [atlasPrivateKey, setAtlasPrivateKey] = useState('');
   const [auraClientId, setAuraClientId] = useState('');
   const [auraClientSecret, setAuraClientSecret] = useState('');
+  const [cloudinaryCloudName, setCloudinaryCloudName] = useState('');
+  const [cloudinaryApiKey, setCloudinaryApiKey] = useState('');
+  const [cloudinaryApiSecret, setCloudinaryApiSecret] = useState('');
+  const [cloudinaryFolder, setCloudinaryFolder] = useState('');
   const [auraInstanceId, setAuraInstanceId] = useState('');
   const [validationError, setValidationError] = useState('');
   const [accessGaps, setAccessGaps] = useState<IAccessGaps | undefined>();
@@ -370,6 +374,12 @@ export default function CloudConnectionsSettings({
         body.aura_client_id = auraClientId.trim();
         body.aura_client_secret = auraClientSecret.trim();
         if (auraInstanceId.trim()) body.aura_instance_id = auraInstanceId.trim();
+      }
+      if (activeProvider === 'cloudinary') {
+        body.cloudinary_cloud_name = cloudinaryCloudName.trim();
+        body.cloudinary_api_key = cloudinaryApiKey.trim();
+        if (cloudinaryApiSecret.trim()) body.cloudinary_api_secret = cloudinaryApiSecret.trim();
+        if (cloudinaryFolder.trim()) body.cloudinary_folder = cloudinaryFolder.trim();
       }
       logCloud('Complete connection — start', {
         connectionId: id,
@@ -930,6 +940,57 @@ export default function CloudConnectionsSettings({
           </div>
         )}
 
+        {activeProvider === 'cloudinary' && (
+          <div className="space-y-4">
+            <div>
+              <Label htmlFor="cloudinary-cloud-name">Cloud Name</Label>
+              <Input
+                id="cloudinary-cloud-name"
+                className="mt-2 font-mono text-sm"
+                placeholder="your-cloud-name"
+                value={cloudinaryCloudName}
+                onChange={(e) => setCloudinaryCloudName(e.target.value)}
+              />
+            </div>
+            <div>
+              <Label htmlFor="cloudinary-api-key">API Key</Label>
+              <Input
+                id="cloudinary-api-key"
+                className="mt-2 font-mono text-sm"
+                placeholder="123456789012345"
+                value={cloudinaryApiKey}
+                onChange={(e) => setCloudinaryApiKey(e.target.value)}
+              />
+            </div>
+            <div>
+              <Label htmlFor="cloudinary-api-secret">API Secret</Label>
+              <Input
+                id="cloudinary-api-secret"
+                type="password"
+                className="mt-2 font-mono text-sm"
+                value={cloudinaryApiSecret}
+                onChange={(e) => setCloudinaryApiSecret(e.target.value)}
+                placeholder={
+                  (fetchedConnection as { metadata?: { has_cloudinary_api_secret?: boolean } } | null)
+                    ?.metadata?.has_cloudinary_api_secret
+                    ? 'Enter new secret to rotate'
+                    : 'Your Cloudinary API secret'
+                }
+              />
+            </div>
+            <div>
+              <Label htmlFor="cloudinary-folder">Default Folder (optional)</Label>
+              <Input
+                id="cloudinary-folder"
+                className="mt-2 font-mono text-sm"
+                placeholder="e.g., ductape/uploads"
+                value={cloudinaryFolder}
+                onChange={(e) => setCloudinaryFolder(e.target.value)}
+              />
+            </div>
+          </div>
+        )}
+
         {hasDeployScope((liveConnection || connection)?.scopes) ? (
           <DeployFieldsPanel
             provider={activeProvider}
@@ -991,6 +1052,14 @@ export default function CloudConnectionsSettings({
                     !Boolean(
                       (fetchedConnection as { metadata?: { has_aura_client_secret?: boolean } } | null)
                         ?.metadata?.has_aura_client_secret,
+                    )))) ||
+              (activeProvider === 'cloudinary' &&
+                (!cloudinaryCloudName.trim() ||
+                  !cloudinaryApiKey.trim() ||
+                  (!cloudinaryApiSecret.trim() &&
+                    !Boolean(
+                      (fetchedConnection as { metadata?: { has_cloudinary_api_secret?: boolean } } | null)
+                        ?.metadata?.has_cloudinary_api_secret,
                     ))))
             }
             className="gap-2"

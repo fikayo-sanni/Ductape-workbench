@@ -60,12 +60,17 @@ export default function CloudConnectionEditPanel({
   const [auraClientId, setAuraClientId] = useState('');
   const [auraClientSecret, setAuraClientSecret] = useState('');
   const [auraInstanceId, setAuraInstanceId] = useState('');
+  const [cloudinaryCloudName, setCloudinaryCloudName] = useState('');
+  const [cloudinaryApiKey, setCloudinaryApiKey] = useState('');
+  const [cloudinaryApiSecret, setCloudinaryApiSecret] = useState('');
+  const [cloudinaryFolder, setCloudinaryFolder] = useState('');
 
   const hasClientSecret = Boolean(meta.has_client_secret);
   const hasServiceAccount = Boolean(meta.has_service_account_json);
   const hasConnectionString = Boolean(meta.has_connection_string);
   const hasAtlasPrivateKey = Boolean(meta.has_atlas_private_key);
   const hasAuraClientSecret = Boolean(meta.has_aura_client_secret);
+  const hasCloudinaryApiSecret = Boolean(meta.has_cloudinary_api_secret);
 
   useEffect(() => {
     setDisplayName(connection.display_name || '');
@@ -88,6 +93,9 @@ export default function CloudConnectionEditPanel({
     if (typeof meta.atlas_public_key === 'string') setAtlasPublicKey(meta.atlas_public_key);
     if (typeof meta.aura_client_id === 'string') setAuraClientId(meta.aura_client_id);
     if (typeof meta.aura_instance_id === 'string') setAuraInstanceId(meta.aura_instance_id);
+    if (typeof meta.cloudinary_cloud_name === 'string') setCloudinaryCloudName(meta.cloudinary_cloud_name);
+    if (typeof meta.cloudinary_api_key === 'string') setCloudinaryApiKey(meta.cloudinary_api_key);
+    if (typeof meta.cloudinary_folder === 'string') setCloudinaryFolder(meta.cloudinary_folder);
   }, [
     connection.account_identifier,
     meta.role_arn,
@@ -151,6 +159,12 @@ export default function CloudConnectionEditPanel({
         if (auraClientSecret.trim()) body.aura_client_secret = auraClientSecret.trim();
         if (auraInstanceId.trim()) body.aura_instance_id = auraInstanceId.trim();
       }
+      if (provider === 'cloudinary') {
+        if (cloudinaryCloudName.trim()) body.cloudinary_cloud_name = cloudinaryCloudName.trim();
+        if (cloudinaryApiKey.trim()) body.cloudinary_api_key = cloudinaryApiKey.trim();
+        if (cloudinaryApiSecret.trim()) body.cloudinary_api_secret = cloudinaryApiSecret.trim();
+        body.cloudinary_folder = cloudinaryFolder.trim();
+      }
       if (Object.keys(body).length === 0) {
         throw new Error('No credential fields to update');
       }
@@ -182,6 +196,7 @@ export default function CloudConnectionEditPanel({
       setAzureConnectionString('');
       setAtlasPrivateKey('');
       setAuraClientSecret('');
+      setCloudinaryApiSecret('');
     },
     onError: (e: Error) => toast.error(e.message || 'Failed to update credentials'),
   });
@@ -202,7 +217,11 @@ export default function CloudConnectionEditPanel({
           : provider === 'neo4j_aura'
             ? Boolean(auraClientId.trim()) &&
               (Boolean(auraClientSecret.trim()) || hasAuraClientSecret)
-            : Boolean(azureTenantId.trim()) &&
+            : provider === 'cloudinary'
+              ? Boolean(cloudinaryCloudName.trim()) &&
+                Boolean(cloudinaryApiKey.trim()) &&
+                (Boolean(cloudinaryApiSecret.trim()) || hasCloudinaryApiSecret)
+              : Boolean(azureTenantId.trim()) &&
               Boolean(azureSubscriptionId.trim()) &&
               Boolean(azureClientId.trim()) &&
               (Boolean(azureClientSecret.trim()) || hasClientSecret || hasConnectionString);
@@ -437,6 +456,51 @@ export default function CloudConnectionEditPanel({
                 className="mt-2 font-mono text-sm"
                 value={auraInstanceId}
                 onChange={(e) => setAuraInstanceId(e.target.value)}
+              />
+            </div>
+          </div>
+        )}
+
+        {provider === 'cloudinary' && (
+          <div className="space-y-4">
+            <div>
+              <Label htmlFor="edit-cloudinary-cloud-name">Cloud Name</Label>
+              <Input
+                id="edit-cloudinary-cloud-name"
+                className="mt-2 font-mono text-sm"
+                value={cloudinaryCloudName}
+                onChange={(e) => setCloudinaryCloudName(e.target.value)}
+              />
+            </div>
+            <div>
+              <Label htmlFor="edit-cloudinary-api-key">API Key</Label>
+              <Input
+                id="edit-cloudinary-api-key"
+                className="mt-2 font-mono text-sm"
+                value={cloudinaryApiKey}
+                onChange={(e) => setCloudinaryApiKey(e.target.value)}
+              />
+            </div>
+            <div>
+              <Label htmlFor="edit-cloudinary-api-secret">
+                API Secret{hasCloudinaryApiSecret ? ' (leave blank to keep current)' : ''}
+              </Label>
+              <Input
+                id="edit-cloudinary-api-secret"
+                type="password"
+                className="mt-2 font-mono text-sm"
+                placeholder={hasCloudinaryApiSecret ? 'Enter new secret to rotate' : undefined}
+                value={cloudinaryApiSecret}
+                onChange={(e) => setCloudinaryApiSecret(e.target.value)}
+              />
+            </div>
+            <div>
+              <Label htmlFor="edit-cloudinary-folder">Default Folder (optional)</Label>
+              <Input
+                id="edit-cloudinary-folder"
+                className="mt-2 font-mono text-sm"
+                value={cloudinaryFolder}
+                onChange={(e) => setCloudinaryFolder(e.target.value)}
               />
             </div>
           </div>

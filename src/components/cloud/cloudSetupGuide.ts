@@ -1,4 +1,4 @@
-export type CloudProvider = 'aws' | 'gcp' | 'azure' | 'cloudflare' | 'mongodb_atlas' | 'neo4j_aura';
+export type CloudProvider = 'aws' | 'gcp' | 'azure' | 'cloudflare' | 'mongodb_atlas' | 'neo4j_aura' | 'cloudinary';
 
 export type CloudSetupLink = {
   label: string;
@@ -101,6 +101,8 @@ export function providerBadgeClass(provider: string) {
       return 'bg-emerald-500/10 text-emerald-700';
     case 'neo4j_aura':
       return 'bg-lime-500/10 text-lime-800';
+    case 'cloudinary':
+      return 'bg-indigo-500/10 text-indigo-700';
     default:
       return 'bg-grey-100 text-grey-600';
   }
@@ -326,7 +328,7 @@ export const CLOUD_PROVIDER_GUIDES: Record<CloudProvider, CloudProviderGuide> = 
       },
       {
         title: 'Grant IAM roles on your project',
-        body: 'Open IAM & Admin → IAM for your project, find the Ductape service account principal, and edit its roles. Add the roles below for the features you enabled. Storage Admin is required for Storage scope. For deployments, also follow the deployment guide below: Secret Manager Admin and Service Account User are required alongside the other deployment roles.',
+        body: 'Open IAM & Admin → IAM for your project, find the service account principal from the JSON key used by this connection, and edit its roles. Preserve its existing roles and add the roles below for the features you enabled. For Redis provisioning, enable the Memorystore for Redis API and grant Cloud Memorystore Redis Admin (roles/redis.admin) on that project. Storage Admin is required for Storage scope. For deployments, also follow the deployment guide below: Secret Manager Admin and Service Account User are required alongside the other deployment roles.',
       },
       {
         title: 'Create a JSON key',
@@ -382,6 +384,8 @@ export const CLOUD_PROVIDER_GUIDES: Record<CloudProvider, CloudProviderGuide> = 
         { problem: 'Static egress creation fails with a Compute API or IAM error', fix: 'Enable compute.googleapis.com in the connected project. Grant the connection service account the Compute permissions named in the error, then retry the deployment. The journal records the outbound IPv4 once the network is ready.' },
         { problem: 'Cloud Run cannot attach the VPC subnet', fix: 'Check that the subnet belongs to the selected VPC and is in the deployment region and connected project. If Google Cloud reports an IAM denial, check the principal and permission named in the error.' },
         { problem: 'Cloud Run starts but Atlas connections time out or fail during TLS setup', fix: 'Check that Cloud NAT serves the selected subnet and uses a reserved IPv4. Verify the actual outbound IP from the revision and allowlist it as a /32 in Atlas. If the Ductape resolver returns 502, check the integrations logs for that request separately.' },
+        { problem: 'Redis listing fails with "Permission redis.instances.list denied"', fix: 'In the connected GCP project, grant Cloud Memorystore Redis Admin (roles/redis.admin) to the service account principal used by this connection when provisioning Redis. Cloud Memorystore Redis Viewer (roles/redis.viewer) is sufficient only for read-only discovery. Preserve existing roles, allow IAM changes to propagate, then retry. Deployment roles alone do not grant Redis access.' },
+        { problem: '"Google Cloud Memorystore for Redis API has not been used … or it is disabled"', fix: 'Enable redis.googleapis.com in the project connected to Ductape, wait a few minutes, then retry Redis discovery or provisioning.' },
         { problem: '"<API> has not been used in project <id> before or it is disabled"', fix: 'Enable that API (step 1), wait a minute or two, and try again.' },
         { problem: 'Validation lists missing permissions and the roles that grant them', fix: 'Grant exactly those roles to the Ductape service account on the project (step 2) and validate again.' },
         { problem: '"caller does not have permission to act as service account …" when a build or deploy starts', fix: 'Grant roles/iam.serviceAccountUser to the Ductape service account on the project. Cloud Build and Cloud Run run as a service account, and the Ductape account must be allowed to act as it.' },
@@ -392,7 +396,7 @@ export const CLOUD_PROVIDER_GUIDES: Record<CloudProvider, CloudProviderGuide> = 
       ],
     },
     recommendedRolesHint:
-      'In Google Cloud Console → IAM & Admin → Service Accounts → your account → Permissions → Grant access, add each role at project level for the features you use.',
+      'In Google Cloud Console → IAM & Admin → IAM, select the connected project and grant the roles to the service account principal used by this connection. Preserve existing roles. Add Redis roles only when using Memorystore; deployment roles do not include Redis permissions.',
     recommendedApisHint:
       'Enable these under APIs & Services → Library before activating the connection or linking resources. Match APIs and IAM roles to the connection scopes you selected.',
     recommendedApis: [
@@ -425,6 +429,13 @@ export const CLOUD_PROVIDER_GUIDES: Record<CloudProvider, CloudProviderGuide> = 
         scope: 'database',
       },
       {
+        apiLabel: 'Memorystore for Redis API',
+        serviceId: 'redis.googleapis.com',
+        feature: 'Redis databases',
+        purpose: 'Enable before listing or provisioning Redis instances in the connected project',
+        scope: 'database',
+      },
+      {
         apiLabel: 'Cloud Spanner API',
         serviceId: 'spanner.googleapis.com',
         feature: 'Graphs',
@@ -454,6 +465,11 @@ export const CLOUD_PROVIDER_GUIDES: Record<CloudProvider, CloudProviderGuide> = 
         roleName: 'Cloud SQL Admin',
         purpose: 'Manage and connect to Cloud SQL instances',
         feature: 'Databases',
+      },
+      {
+        roleName: 'Cloud Memorystore Redis Admin (roles/redis.admin)',
+        purpose: 'Provision Redis, list instances (redis.instances.list), and retrieve authentication for the connection. For read-only discovery, use roles/redis.viewer instead.',
+        feature: 'Redis databases',
       },
       {
         roleName: 'Cloud Spanner Admin',
@@ -790,5 +806,40 @@ export const CLOUD_PROVIDER_GUIDES: Record<CloudProvider, CloudProviderGuide> = 
         ],
       },
     ],
+  },
+  cloudinary: {
+    label: 'Cloudinary',
+    shortLabel: 'Cloudinary',
+    description:
+      'Connect your Cloudinary account using Cloud Name, API Key, and API Secret to manage and link media storage folders.',
+    consoleLinks: [
+      {
+        label: 'Cloudinary Console',
+        href: 'https://console.cloudinary.com/',
+        description: 'Open your Cloudinary dashboard',
+      },
+      {
+        label: 'API Keys',
+        href: 'https://console.cloudinary.com/settings/api-keys',
+        description: 'Copy your Cloud Name, API Key, and API Secret',
+      },
+    ],
+    docLinks: [
+      {
+        label: 'Cloudinary Upload API',
+        href: 'https://cloudinary.com/documentation/image_upload_api_reference',
+      },
+    ],
+    cloudSteps: [
+      {
+        title: 'Find your Cloudinary API credentials',
+        body: 'In Cloudinary Console -> Settings -> API Keys, copy your Cloud Name, API Key, and API Secret.',
+      },
+      {
+        title: 'Enter credentials in Ductape',
+        body: 'Paste your Cloud Name, API Key, API Secret, and optional default folder below, then activate the connection.',
+      },
+    ],
+    ductapeFieldHint: 'Cloudinary API credentials are validated against your account and stored encrypted as workspace secrets.',
   },
 };

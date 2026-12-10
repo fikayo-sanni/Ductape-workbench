@@ -27,6 +27,8 @@ export function getStorageBucketName(env: {
   bucketName?: string;
   gcpBucketName?: string;
   containerName?: string;
+  cloudinaryCloudName?: string;
+  cloudinaryFolder?: string;
 }): string {
   const type = String(env.type || '').toLowerCase();
   if (type === 'gcp') {
@@ -34,6 +36,9 @@ export function getStorageBucketName(env: {
   }
   if (type === 'azure') {
     return String(env.containerName || '');
+  }
+  if (type === 'cloudinary') {
+    return String(env.cloudinaryFolder || env.cloudinaryCloudName || '');
   }
   return String(env.bucketName || env.gcpBucketName || '');
 }
@@ -92,6 +97,13 @@ export function storageResourceShellDraft(
   if (p === 'gcp') {
     return { slug: envSlug, type: 'gcp', config: { bucketName: resourceName } };
   }
+  if (p === 'cloudinary') {
+    return {
+      slug: envSlug,
+      type: 'cloudinary',
+      config: { folder: resourceName === '/' ? '' : resourceName },
+    };
+  }
   return { slug: envSlug, type: 'aws', config: { bucketName: resourceName } };
 }
 
@@ -123,8 +135,34 @@ export function mergeStorageEnvFromDraft(
       bucketName: provider === 'aws' || provider === 'gcp' ? bucketName : env.bucketName,
       gcpBucketName: provider === 'gcp' ? bucketName : env.gcpBucketName,
       containerName: provider === 'azure' ? bucketName : env.containerName,
+      cloudinaryCloudName:
+        provider === 'cloudinary'
+          ? String(cfg.cloudName || draftEnv.cloudName || env.cloudinaryCloudName || '')
+          : env.cloudinaryCloudName,
+      cloudinaryApiKey:
+        provider === 'cloudinary'
+          ? String(cfg.apiKey || draftEnv.apiKey || env.cloudinaryApiKey || '')
+          : env.cloudinaryApiKey,
+      cloudinaryApiSecret:
+        provider === 'cloudinary'
+          ? String(cfg.apiSecret || draftEnv.apiSecret || env.cloudinaryApiSecret || '')
+          : env.cloudinaryApiSecret,
+      cloudinaryFolder:
+        provider === 'cloudinary'
+          ? String(cfg.folder ?? draftEnv.folder ?? env.cloudinaryFolder ?? '')
+          : env.cloudinaryFolder,
       region: String(cfg.region || draftEnv.region || env.region || 'us-east-1'),
       location: String(cfg.location || draftEnv.location || env.location || 'US'),
+    };
+  }
+
+  if (provider === 'cloudinary') {
+    return {
+      ...next,
+      cloudinaryCloudName: String(cfg.cloudName || draftEnv.cloudName || env.cloudinaryCloudName || ''),
+      cloudinaryApiKey: String(cfg.apiKey || draftEnv.apiKey || env.cloudinaryApiKey || ''),
+      cloudinaryApiSecret: String(cfg.apiSecret || draftEnv.apiSecret || env.cloudinaryApiSecret || ''),
+      cloudinaryFolder: String(cfg.folder ?? draftEnv.folder ?? env.cloudinaryFolder ?? ''),
     };
   }
 

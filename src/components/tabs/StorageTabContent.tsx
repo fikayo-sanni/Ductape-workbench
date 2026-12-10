@@ -1,14 +1,16 @@
-import { HardDrive, Cloud, Server, Copy, Check, Eye, EyeOff, Loader2, CheckCircle, ArrowRight, FolderOpen } from 'lucide-react';
-import { useState } from 'react';
+import { HardDrive, Cloud, Server, Copy, Check, Eye, EyeOff, Loader2, CheckCircle, ArrowRight, FolderOpen, Plus, Pencil } from 'lucide-react';
+import { useState, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import toast from 'react-hot-toast';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useSDKProxy } from '@/services/sdkProxy';
 import { useAuth } from '@/store/useAuth';
 import { useWorkbenchStore } from '@/stores/workbench-store';
+import AssetEnvEditorForm from '@/components/assets/AssetEnvEditorForm';
+import { normalizeProductEnvs, getUnconfiguredEnvs } from '@/utils/assetEnvironments';
 
 interface StorageTabContentProps {
   storage: any;
@@ -17,8 +19,11 @@ interface StorageTabContentProps {
 export default function StorageTabContent({ storage }: StorageTabContentProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showCredentials, setShowCredentials] = useState<Record<string, boolean>>({});
+  const [isAddingEnv, setIsAddingEnv] = useState(false);
+  const [editingEnvSlug, setEditingEnvSlug] = useState<string | null>(null);
   const { user, currentWorkspaceId } = useAuth();
   const { openTab } = useWorkbenchStore();
+  const queryClient = useQueryClient();
 
   // Initialize SDK Proxy
   const sdkProxy = useSDKProxy(
@@ -53,7 +58,45 @@ export default function StorageTabContent({ storage }: StorageTabContentProps) {
     enabled: !!sdkProxy && !!storage?.tag && !!storage?.productTag,
   });
 
+  const { data: productEnvsRaw } = useQuery({
+    queryKey: ['product-envs', storage?.productTag],
+    queryFn: async () => {
+      if (!sdkProxy || !storage?.productTag) return [];
+      return sdkProxy.product.environments.list(storage.productTag);
+    },
+    enabled: !!sdkProxy && !!storage?.productTag,
+  });
+
   const displayData = storageData || storage;
+  const productEnvs = useMemo(
+    () => normalizeProductEnvs(productEnvsRaw ?? storage?.productEnvs),
+    [productEnvsRaw, storage?.productEnvs],
+  );
+  const unconfiguredEnvs = useMemo(
+    () => getUnconfiguredEnvs(productEnvs, displayData?.envs),
+    [productEnvs, displayData?.envs],
+  );
+
+  const { mutateAsync: saveEnv, isPending: isSavingEnv } = useMutation({
+    mutationFn: async (envPayload: Record<string, any>) => {
+      if (!sdkProxy || !storage?.productTag || !displayData?.tag) {
+        throw new Error('SDK proxy not initialized');
+      }
+      await sdkProxy.storage.update(storage.productTag, displayData.tag, {
+        envs: [envPayload],
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['storage', storage?.productTag, storage?.tag] });
+      queryClient.invalidateQueries({ queryKey: ['storages'] });
+      setIsAddingEnv(false);
+      setEditingEnvSlug(null);
+      toast.success('Storage environment saved');
+    },
+    onError: (err: any) => {
+      toast.error(err?.message || 'Failed to update storage environment');
+    },
+  });
 
   // Extract product info for header
   const product = storage?.productName && storage?.productTag ? {
@@ -148,6 +191,8 @@ export default function StorageTabContent({ storage }: StorageTabContentProps) {
         return <Server className="h-5 w-5" />;
       case 'gcp':
         return <Cloud className="h-5 w-5" />;
+      case 'cloudinary':
+        return <Cloud className="h-5 w-5" />;
       default:
         return <HardDrive className="h-5 w-5" />;
     }
@@ -162,6 +207,8 @@ export default function StorageTabContent({ storage }: StorageTabContentProps) {
         return 'bg-blue/10 text-blue';
       case 'gcp':
         return 'bg-green/10 text-green';
+      case 'cloudinary':
+        return 'bg-indigo-500/10 text-indigo-600';
       default:
         return 'bg-grey-400 text-grey';
     }
@@ -229,19 +276,68 @@ export default function StorageTabContent({ storage }: StorageTabContentProps) {
         </div>
 
         {/* Storage Environments */}
-        {displayData.envs && displayData.envs.length > 0 && (
-          <div className="space-y-4">
-            <h2 className="text-lg font-semibold text-grey">Environment Configurations</h2>
-            {displayData.envs.map((env: any, index: number) => {
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-semibold text-grey">Environment Configurations</h2>
+              {productEnvs.length > 0 && (
+                <p className="text-xs text-grey-600 mt-0.5">
+                  {displayData.envs?.length || 0} of {productEnvs.length} product environments configured
+                </p>
+              )}
+            </div>
+            {unconfiguredEnvs.length > 0 && !isAddingEnv && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                onClick={() => {
+                  setEditingEnvSlug(null);
+                  setIsAddingEnv(true);
+                }}
+              >
+                <Plus className="h-4 w-4" />
+                Add Environment
+              </Button>
+            )}
+          </div>
+
+          {isAddingEnv && unconfiguredEnvs.length > 0 && (
+            <AssetEnvEditorForm
+              kind="storage"
+              mode="add"
+              envOptions={unconfiguredEnvs}
+              isSaving={isSavingEnv}
+              onCancel={() => setIsAddingEnv(false)}
+              onSubmit={saveEnv}
+            />
+          )}
+
+          {displayData.envs && displayData.envs.length > 0 && displayData.envs.map((env: any, index: number) => {
+              if (editingEnvSlug === env.slug) {
+                return (
+                  <AssetEnvEditorForm
+                    key={env.slug || index}
+                    kind="storage"
+                    mode="edit"
+                    envOptions={productEnvs}
+                    initialEnv={env}
+                    isSaving={isSavingEnv}
+                    onCancel={() => setEditingEnvSlug(null)}
+                    onSubmit={saveEnv}
+                  />
+                );
+              }
               const config = env.config || {};
               const providerType = env.type || config.provider || '';
               const isAWS = providerType?.toLowerCase() === 'aws';
               const isAzure = providerType?.toLowerCase() === 'azure';
               const isGCP = providerType?.toLowerCase() === 'gcp';
+              const isCloudinary = providerType?.toLowerCase() === 'cloudinary';
               const envKey = `${env.slug}-${index}`;
 
               return (
-                <div key={index} className="bg-white rounded-xl border border-grey-400 p-6 shadow-sm">
+                <div key={env.slug || index} className="bg-white rounded-xl border border-grey-400 p-6 shadow-sm">
                   <div className="flex items-center justify-between mb-4">
                     <div className="flex items-center gap-2">
                       {getProviderIcon(providerType)}
@@ -250,15 +346,29 @@ export default function StorageTabContent({ storage }: StorageTabContentProps) {
                         {(providerType || 'Unknown').toUpperCase()}
                       </span>
                     </div>
-                    <Button
-                      onClick={() => handleViewFiles(env)}
-                      className="gap-2"
-                      size="sm"
-                    >
-                      <FolderOpen className="h-4 w-4" />
-                      View Files
-                      <ArrowRight className="h-4 w-4" />
-                    </Button>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="gap-1.5"
+                        onClick={() => {
+                          setIsAddingEnv(false);
+                          setEditingEnvSlug(env.slug);
+                        }}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        Edit
+                      </Button>
+                      <Button
+                        onClick={() => handleViewFiles(env)}
+                        className="gap-2"
+                        size="sm"
+                      >
+                        <FolderOpen className="h-4 w-4" />
+                        View Files
+                        <ArrowRight className="h-4 w-4" />
+                      </Button>
+                    </div>
                   </div>
 
                   {/* AWS S3 Configuration */}
@@ -623,11 +733,76 @@ export default function StorageTabContent({ storage }: StorageTabContentProps) {
                       </div>
                     </div>
                   )}
+
+                  {/* Cloudinary Configuration */}
+                  {isCloudinary && (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-2 gap-4">
+                        <div>
+                          <Label className="text-sm font-semibold text-grey">Cloud Name</Label>
+                          <div className="flex items-center gap-2 mt-1">
+                            <Input
+                              value={config.cloudName || ''}
+                              readOnly
+                              className="font-mono text-sm"
+                            />
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => copyToClipboard(config.cloudName || '', `cloudName-${index}`)}
+                            >
+                              {copiedKey === `cloudName-${index}` ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                            </Button>
+                          </div>
+                        </div>
+                        <div>
+                          <Label className="text-sm font-semibold text-grey">Folder</Label>
+                          <div className="flex items-center gap-2 mt-1">
+                            <Input
+                              value={config.folder || '(root)'}
+                              readOnly
+                              className="font-mono text-sm"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-4">
+                        <div>
+                          <Label className="text-sm font-semibold text-grey">API Key</Label>
+                          <div className="flex items-center gap-2 mt-1">
+                            <Input
+                              value={config.apiKey || ''}
+                              readOnly
+                              className="font-mono text-sm"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <Label className="text-sm font-semibold text-grey">API Secret</Label>
+                          <div className="flex items-center gap-2 mt-1">
+                            <div className="relative flex-1">
+                              <Input
+                                type={showCredentials[`${envKey}-apiSecret`] ? 'text' : 'password'}
+                                value={showCredentials[`${envKey}-apiSecret`] ? (config.apiSecret || '') : maskValue(config.apiSecret || '')}
+                                readOnly
+                                className="font-mono text-sm pr-10"
+                              />
+                              <button
+                                onClick={() => toggleShowCredential(`${envKey}-apiSecret`)}
+                                className="absolute right-3 top-1/2 -translate-y-1/2 text-grey-600 hover:text-grey"
+                              >
+                                {showCredentials[`${envKey}-apiSecret`] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })}
-          </div>
-        )}
+        </div>
 
         {/* Empty State */}
         {(!displayData.envs || displayData.envs.length === 0) && (

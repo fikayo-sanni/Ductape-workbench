@@ -32,7 +32,7 @@ interface CloudLinkPanelProps {
   componentTag: string;
   componentType: CloudComponentKind;
   envSlug: string;
-  storageProvider?: 'aws' | 'azure' | 'gcp';
+  storageProvider?: 'aws' | 'azure' | 'gcp' | 'cloudinary';
   /** Narrows cloud connections for `componentType: 'databases'` — mongodb_atlas only supports 'mongodb'. */
   databaseEngine?: 'postgresql' | 'mongodb' | 'mysql' | 'redis';
   /** Narrows cloud connections for `componentType: 'graphs'` — neo4j only supports neo4j_aura, neptune only supports aws. */
@@ -48,9 +48,10 @@ const SERVICE_BY_KIND: Record<
     azure: string[];
     mongodb_atlas?: string[];
     neo4j_aura?: string[];
+    cloudinary?: string[];
   }
 > = {
-  storage: { aws: ['s3'], gcp: ['gcs'], azure: ['blob'] },
+  storage: { aws: ['s3'], gcp: ['gcs'], azure: ['blob'], cloudinary: ['cloudinary'] },
   messageBrokers: { aws: ['sqs'], gcp: ['pubsub'], azure: ['servicebus'] },
   databases: {
     aws: ['rds'],
@@ -103,6 +104,7 @@ const PROVISIONABLE_SERVICES = new Set([
   's3',
   'sqs',
   'gcs',
+  'cloudinary',
   'pubsub',
   'blob',
   'servicebus',
@@ -177,6 +179,7 @@ function servicesForProvider(
   if (provider === 'azure') return map.azure;
   if (provider === 'mongodb_atlas') return map.mongodb_atlas ?? [];
   if (provider === 'neo4j_aura') return map.neo4j_aura ?? [];
+  if (provider === 'cloudinary') return map.cloudinary ?? [];
   return [];
 }
 

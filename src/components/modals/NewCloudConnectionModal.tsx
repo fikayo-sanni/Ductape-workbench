@@ -150,6 +150,7 @@ export default function NewCloudConnectionModal({
                 <SelectItem value="cloudflare">Cloudflare (Workers)</SelectItem>
                 <SelectItem value="mongodb_atlas">MongoDB Atlas</SelectItem>
                 <SelectItem value="neo4j_aura">Neo4j Aura</SelectItem>
+                <SelectItem value="cloudinary">Cloudinary</SelectItem>
               </SelectContent>
             </Select>
             <p className="text-xs text-grey-600 mt-1">{CLOUD_PROVIDER_GUIDES[provider].description}</p>

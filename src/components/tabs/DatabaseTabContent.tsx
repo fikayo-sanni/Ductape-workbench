@@ -1,14 +1,18 @@
-import { Database, Server, Link, Copy, Check, Eye, EyeOff, Table as TableIcon, GitBranch, Zap, Loader2, CheckCircle, ArrowRight } from 'lucide-react';
+import { Database, Server, Link, Copy, Check, Eye, EyeOff, Table as TableIcon, GitBranch, Zap, Loader2, CheckCircle, ArrowRight, Plus, Pencil } from 'lucide-react';
 import { useState, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import toast from 'react-hot-toast';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { connectDuctapeWorkspace } from '@/helpers/ductape';
+import { useDatabaseProxy } from '@/services/databaseProxy';
+import { useSDKProxy } from '@/services/sdkProxy';
 import { useAuth } from '@/store/useAuth';
 import { useWorkbenchStore } from '@/stores/workbench-store';
+import AssetEnvEditorForm from '@/components/assets/AssetEnvEditorForm';
+import { normalizeProductEnvs, getUnconfiguredEnvs } from '@/utils/assetEnvironments';
 
 interface DatabaseTabContentProps {
   database: any;
@@ -17,8 +21,26 @@ interface DatabaseTabContentProps {
 export default function DatabaseTabContent({ database }: DatabaseTabContentProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showConnections, setShowConnections] = useState<Record<number, boolean>>({});
+  const [isAddingEnv, setIsAddingEnv] = useState(false);
+  const [editingEnvSlug, setEditingEnvSlug] = useState<string | null>(null);
   const { user, currentWorkspaceId } = useAuth();
   const { openTab } = useWorkbenchStore();
+  const queryClient = useQueryClient();
+
+  const proxyConfig = useMemo(() => {
+    if (!currentWorkspaceId || !user?._id || !user?.auth_token || !user?.public_key) {
+      return null;
+    }
+    return {
+      workspace_id: currentWorkspaceId,
+      user_id: user._id,
+      token: user.auth_token,
+      public_key: user.public_key,
+    };
+  }, [currentWorkspaceId, user?._id, user?.auth_token, user?.public_key]);
+
+  const databaseProxy = useDatabaseProxy(proxyConfig);
+  const sdkProxy = useSDKProxy(proxyConfig);
 
   // Initialize SDK using memoized value
   const ductape = useMemo(() => {
@@ -47,7 +69,46 @@ export default function DatabaseTabContent({ database }: DatabaseTabContentProps
     enabled: !!ductape && !!database?.tag && !!database?.productTag,
   });
 
+  // Fetch all product environments so unconfigured envs can be added later
+  const { data: productEnvsRaw } = useQuery({
+    queryKey: ['product-envs', database?.productTag],
+    queryFn: async () => {
+      if (!sdkProxy || !database?.productTag) return [];
+      return sdkProxy.product.environments.list(database.productTag);
+    },
+    enabled: !!sdkProxy && !!database?.productTag,
+  });
+
   const displayData = databaseData || database;
+  const productEnvs = useMemo(
+    () => normalizeProductEnvs(productEnvsRaw ?? database?.productEnvs),
+    [productEnvsRaw, database?.productEnvs],
+  );
+  const unconfiguredEnvs = useMemo(
+    () => getUnconfiguredEnvs(productEnvs, displayData?.envs),
+    [productEnvs, displayData?.envs],
+  );
+
+  const { mutateAsync: saveEnv, isPending: isSavingEnv } = useMutation({
+    mutationFn: async (envPayload: Record<string, any>) => {
+      if (!databaseProxy || !database?.productTag || !displayData?.tag) {
+        throw new Error('Database proxy not initialized');
+      }
+      await databaseProxy.databases.update(database.productTag, displayData.tag, {
+        envs: [envPayload],
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['database', database?.tag] });
+      queryClient.invalidateQueries({ queryKey: ['databases'] });
+      setIsAddingEnv(false);
+      setEditingEnvSlug(null);
+      toast.success('Database environment saved');
+    },
+    onError: (err: any) => {
+      toast.error(err?.message || 'Failed to update database environment');
+    },
+  });
 
   // Extract product info for header
   const product = database?.productName && database?.productTag ? {
@@ -210,25 +271,85 @@ export default function DatabaseTabContent({ database }: DatabaseTabContentProps
         </div>
 
         {/* Database Environments */}
-        {displayData.envs && displayData.envs.length > 0 && (
-          <div className="space-y-4">
-            <h2 className="text-lg font-semibold text-grey">Environment Connections</h2>
-            {displayData.envs.map((env: any, index: number) => (
-              <div key={index} className="bg-white rounded-xl border border-grey-400 p-6 shadow-sm">
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-semibold text-grey">Environment Connections</h2>
+              {productEnvs.length > 0 && (
+                <p className="text-xs text-grey-600 mt-0.5">
+                  {displayData.envs?.length || 0} of {productEnvs.length} product environments configured
+                </p>
+              )}
+            </div>
+            {unconfiguredEnvs.length > 0 && !isAddingEnv && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                onClick={() => {
+                  setEditingEnvSlug(null);
+                  setIsAddingEnv(true);
+                }}
+              >
+                <Plus className="h-4 w-4" />
+                Add Environment
+              </Button>
+            )}
+          </div>
+
+          {isAddingEnv && unconfiguredEnvs.length > 0 && (
+            <AssetEnvEditorForm
+              kind="database"
+              mode="add"
+              envOptions={unconfiguredEnvs}
+              isSaving={isSavingEnv}
+              onCancel={() => setIsAddingEnv(false)}
+              onSubmit={saveEnv}
+            />
+          )}
+
+          {displayData.envs && displayData.envs.length > 0 && displayData.envs.map((env: any, index: number) => (
+            editingEnvSlug === env.slug ? (
+              <AssetEnvEditorForm
+                key={env.slug || index}
+                kind="database"
+                mode="edit"
+                envOptions={productEnvs}
+                initialEnv={env}
+                isSaving={isSavingEnv}
+                onCancel={() => setEditingEnvSlug(null)}
+                onSubmit={saveEnv}
+              />
+            ) : (
+              <div key={env.slug || index} className="bg-white rounded-xl border border-grey-400 p-6 shadow-sm">
                 <div className="flex items-center justify-between mb-4">
                   <div className="flex items-center gap-2">
                     <Server className="h-5 w-5 text-primary" />
                     <h3 className="text-base font-semibold text-grey">{env.slug}</h3>
                   </div>
-                  <Button
-                    onClick={() => handleViewDatabase(env)}
-                    className="gap-2"
-                    size="sm"
-                  >
-                    <TableIcon className="h-4 w-4" />
-                    View Database
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="gap-1.5"
+                      onClick={() => {
+                        setIsAddingEnv(false);
+                        setEditingEnvSlug(env.slug);
+                      }}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit
+                    </Button>
+                    <Button
+                      onClick={() => handleViewDatabase(env)}
+                      className="gap-2"
+                      size="sm"
+                    >
+                      <TableIcon className="h-4 w-4" />
+                      View Database
+                      <ArrowRight className="h-4 w-4" />
+                    </Button>
+                  </div>
                 </div>
 
                 {env.description && (
@@ -285,9 +406,9 @@ export default function DatabaseTabContent({ database }: DatabaseTabContentProps
                   </div>
                 )}
               </div>
-            ))}
-          </div>
-        )}
+            )
+          ))}
+        </div>
 
         {/* Database Tables */}
         {displayData.tables && displayData.tables.length > 0 && (

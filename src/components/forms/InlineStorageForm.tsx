@@ -57,6 +57,11 @@ interface EnvConfig {
   cloud?: string;
   location?: string;
   linkedFromCloud?: boolean;
+  // Cloudinary
+  cloudinaryCloudName?: string;
+  cloudinaryApiKey?: string;
+  cloudinaryApiSecret?: string;
+  cloudinaryFolder?: string;
 }
 
 function showCloudLinkPanel(
@@ -64,13 +69,13 @@ function showCloudLinkPanel(
   formTag: string,
   provider: string,
 ): boolean {
-  return Boolean(sdkProxy && formTag && ['aws', 'azure', 'gcp'].includes(provider));
+  return Boolean(sdkProxy && formTag && ['aws', 'azure', 'gcp', 'cloudinary'].includes(provider));
 }
 
 function isStorageEnvCloudLinked(env: EnvConfig): boolean {
   if (env.cloud) return true;
   const bucket = getStorageBucketName(env);
-  if (!bucket) return false;
+  if (!bucket && env.type !== 'cloudinary') return false;
   if (env.linkedFromCloud) return true;
   if (env.type === 'aws') {
     return isSecretRef(env.accessKeyId) || isSecretRef(env.secretAccessKey);
@@ -80,6 +85,9 @@ function isStorageEnvCloudLinked(env: EnvConfig): boolean {
   }
   if (env.type === 'gcp') {
     return isSecretRef(env.gcpPrivateKey) || isSecretRef(env.gcpClientEmail);
+  }
+  if (env.type === 'cloudinary') {
+    return isSecretRef(env.cloudinaryApiKey) || isSecretRef(env.cloudinaryApiSecret);
   }
   return false;
 }
@@ -139,6 +147,10 @@ export default function InlineStorageForm({ product, onCancel, onSuccess }: Inli
           gcpUniverseDomain: 'googleapis.com',
           cloud: '',
           location: 'US',
+          cloudinaryCloudName: '',
+          cloudinaryApiKey: '',
+          cloudinaryApiSecret: '',
+          cloudinaryFolder: '',
         }))
       );
     }
@@ -166,6 +178,13 @@ export default function InlineStorageForm({ product, onCancel, onSuccess }: Inli
         return {
           cloud: env.cloud,
           containerName: bucket || env.containerName,
+        };
+      }
+      if (type.toLowerCase() === 'cloudinary') {
+        return {
+          cloud: env.cloud,
+          ...(env.cloudinaryCloudName ? { cloudName: env.cloudinaryCloudName } : {}),
+          ...(env.cloudinaryFolder ? { folder: env.cloudinaryFolder } : {}),
         };
       }
     }
@@ -203,6 +222,13 @@ export default function InlineStorageForm({ product, onCancel, onSuccess }: Inli
         return {
           bucketName: getStorageBucketName(env as unknown as Record<string, unknown>),
           config: gcpConfig,
+        };
+      case 'cloudinary':
+        return {
+          cloudName: env.cloudinaryCloudName || '',
+          apiKey: env.cloudinaryApiKey || '',
+          apiSecret: env.cloudinaryApiSecret || '',
+          ...(env.cloudinaryFolder ? { folder: env.cloudinaryFolder } : {}),
         };
       default:
         return {};
@@ -262,8 +288,17 @@ export default function InlineStorageForm({ product, onCancel, onSuccess }: Inli
     for (const env of envConfigs) {
       if (env.type) {
         if (env.cloud) {
-          if (!getStorageBucketName(env as unknown as Record<string, unknown>)) {
+          if (env.type !== 'cloudinary' && !getStorageBucketName(env as unknown as Record<string, unknown>)) {
             toast.error(`Select or enter a bucket for ${env.env_name}`);
+            return;
+          }
+          continue;
+        }
+        if (env.type === 'cloudinary') {
+          const hasCloudCreds =
+            isSecretRef(env.cloudinaryApiKey) || isSecretRef(env.cloudinaryApiSecret);
+          if (!hasCloudCreds && (!env.cloudinaryCloudName?.trim() || !env.cloudinaryApiKey?.trim() || !env.cloudinaryApiSecret?.trim())) {
+            toast.error(`Enter Cloudinary Cloud Name, API Key, and API Secret or link a cloud account for ${env.env_name}`);
             return;
           }
           continue;
@@ -490,6 +525,7 @@ export default function InlineStorageForm({ product, onCancel, onSuccess }: Inli
                         <SelectItem value="aws">AWS S3</SelectItem>
                         <SelectItem value="azure">Azure Blob Storage</SelectItem>
                         <SelectItem value="gcp">Google Cloud Storage</SelectItem>
+                        <SelectItem value="cloudinary">Cloudinary</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -501,7 +537,7 @@ export default function InlineStorageForm({ product, onCancel, onSuccess }: Inli
                       componentTag={formData.tag}
                       componentType="storage"
                       envSlug={env.slug}
-                      storageProvider={env.type as 'aws' | 'azure' | 'gcp'}
+                      storageProvider={env.type as 'aws' | 'azure' | 'gcp' | 'cloudinary'}
                       onDraftApplied={(draft) => {
                         setEnvConfigs((prev) => {
                           const updated = [...prev];
@@ -537,6 +573,80 @@ export default function InlineStorageForm({ product, onCancel, onSuccess }: Inli
                       {env.type === 'gcp' && getStorageBucketName(env) && (
                         <p className="text-xs text-grey-600 pl-6">Bucket: {getStorageBucketName(env)}</p>
                       )}
+                      {env.type === 'cloudinary' && (
+                        <p className="text-xs text-grey-600 pl-6">
+                          Folder: {env.cloudinaryFolder || '(root)'}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Cloudinary manual configuration — hidden when using cloud link */}
+                  {env.type === 'cloudinary' && !hideManualCredentials && (
+                    <div className="space-y-4 pt-4 border-t border-grey-300">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <Label htmlFor={`cloudinaryCloudName-${index}`} className="required">Cloud Name</Label>
+                          <Input
+                            id={`cloudinaryCloudName-${index}`}
+                            placeholder="your-cloud-name"
+                            value={env.cloudinaryCloudName || ''}
+                            onChange={(e) => updateEnvConfig(index, 'cloudinaryCloudName', e.target.value)}
+                            className="mt-2 bg-white"
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor={`cloudinaryFolder-${index}`}>Folder (optional)</Label>
+                          <Input
+                            id={`cloudinaryFolder-${index}`}
+                            placeholder="e.g., ductape/uploads"
+                            value={env.cloudinaryFolder || ''}
+                            onChange={(e) => updateEnvConfig(index, 'cloudinaryFolder', e.target.value)}
+                            className="mt-2 bg-white"
+                          />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <Label htmlFor={`cloudinaryApiKey-${index}`} className="required">API Key</Label>
+                          <Input
+                            id={`cloudinaryApiKey-${index}`}
+                            placeholder="123456789012345"
+                            value={env.cloudinaryApiKey || ''}
+                            onChange={(e) => updateEnvConfig(index, 'cloudinaryApiKey', e.target.value)}
+                            className="mt-2 bg-white"
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor={`cloudinaryApiSecret-${index}`} className="required">API Secret</Label>
+                          <div className="relative mt-2">
+                            <Input
+                              id={`cloudinaryApiSecret-${index}`}
+                              type={showSecretKeys[`${env.slug}-cloudinarySecret`] ? 'text' : 'password'}
+                              placeholder="Your Cloudinary API secret"
+                              value={env.cloudinaryApiSecret || ''}
+                              onChange={(e) => updateEnvConfig(index, 'cloudinaryApiSecret', e.target.value)}
+                              className="bg-white pr-10"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setShowSecretKeys((prev) => ({
+                                  ...prev,
+                                  [`${env.slug}-cloudinarySecret`]: !prev[`${env.slug}-cloudinarySecret`],
+                                }))
+                              }
+                              className="absolute right-3 top-1/2 -translate-y-1/2 text-grey-600 hover:text-grey"
+                            >
+                              {showSecretKeys[`${env.slug}-cloudinarySecret`] ? (
+                                <EyeOff className="h-4 w-4" />
+                              ) : (
+                                <Eye className="h-4 w-4" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   )}
 

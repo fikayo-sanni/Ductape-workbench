@@ -36,6 +36,11 @@ const PROVIDER_STYLES: Record<
     icon: 'text-lime-700',
     ring: 'ring-lime-500/25',
   },
+  cloudinary: {
+    box: 'bg-indigo-500/10',
+    icon: 'text-indigo-600',
+    ring: 'ring-indigo-500/25',
+  },
 };
 
 export default function CloudProviderIcon({
