@@ -8,9 +8,9 @@ const store = fs.readFileSync(new URL('../src/stores/workbench-store.ts', import
 
 const items = [...hook.matchAll(/^  \{ id: '([a-z]+)', icon: \w+, label: '[^']+', section: '(primary|secondary)' \},$/gm)].map((m) => ({ id: m[1], section: m[2] }));
 
-test('the dashboard is the first item in the icon sidebar and the logs are the second', () => {
-  assert.deepEqual(items.slice(0, 2).map((i) => i.id), ['dashboard', 'logs']);
-  assert.ok(items.slice(0, 2).every((i) => i.section === 'primary'), 'both sit at the top, above the divider');
+test('the first four items in the icon sidebar are Products, Apps, Cloud, and Work in that order', () => {
+  assert.deepEqual(items.slice(0, 4).map((i) => i.id), ['products', 'apps', 'cloud', 'work']);
+  assert.ok(items.slice(0, 4).every((i) => i.section === 'primary'), 'all four sit at the top, above the divider');
   assert.equal(new Set(items.map((i) => i.id)).size, items.length, 'no item is listed twice');
   assert.ok(items.length >= 10, 'every other item is still there');
 });
