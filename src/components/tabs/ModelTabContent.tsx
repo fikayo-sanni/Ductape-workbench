@@ -51,6 +51,7 @@ interface EditableEnvRow {
   apiKey: string;
   hasExistingKey: boolean;
   baseUrl: string;
+  dailyBudgetUsd: string;
   active: boolean;
 }
 
@@ -145,6 +146,7 @@ export default function ModelTabContent({ tabId, model: initialModel }: ModelTab
       apiKey: '',
       hasExistingKey: Boolean(e.apiKey),
       baseUrl: e.baseUrl || '',
+      dailyBudgetUsd: e.dailyBudgetUsd != null ? String(e.dailyBudgetUsd) : '',
       active: e.active ?? true,
     }));
     setEnvRows(mapped);
@@ -167,6 +169,7 @@ export default function ModelTabContent({ tabId, model: initialModel }: ModelTab
         apiKey: '',
         hasExistingKey: false,
         baseUrl: '',
+        dailyBudgetUsd: '',
         active: true,
       },
     ]);
@@ -215,6 +218,7 @@ export default function ModelTabContent({ tabId, model: initialModel }: ModelTab
           apiKey?: string;
           baseUrl?: string;
           active: boolean;
+          dailyBudgetUsd?: number;
         } = {
           slug: row.slug,
           active: row.active,
@@ -224,6 +228,12 @@ export default function ModelTabContent({ tabId, model: initialModel }: ModelTab
         }
         if (row.baseUrl.trim()) {
           entry.baseUrl = row.baseUrl.trim();
+        }
+        if (row.dailyBudgetUsd.trim()) {
+          const parsed = Number(row.dailyBudgetUsd);
+          if (!Number.isNaN(parsed) && parsed >= 0) {
+            entry.dailyBudgetUsd = parsed;
+          }
         }
         return entry;
       });
@@ -654,7 +664,7 @@ export default function ModelTabContent({ tabId, model: initialModel }: ModelTab
                           </div>
 
                           {(provider === 'custom' || showBaseUrlOverride || Boolean(row.baseUrl)) && (
-                            <div className="sm:col-span-2">
+                            <div>
                               <Label className="text-xs">
                                 Base URL {provider === 'custom' ? <span className="text-red">*</span> : '(override)'}
                               </Label>
@@ -668,6 +678,25 @@ export default function ModelTabContent({ tabId, model: initialModel }: ModelTab
                               />
                             </div>
                           )}
+
+                          <div>
+                            <Label className="text-xs">Daily Budget (USD)</Label>
+                            <Input
+                              type="number"
+                              min={0}
+                              step={0.5}
+                              value={row.dailyBudgetUsd}
+                              onChange={(e) =>
+                                handleEnvChange(
+                                  row.slug,
+                                  'dailyBudgetUsd',
+                                  e.target.value,
+                                )
+                              }
+                              placeholder="Unlimited"
+                              className="mt-1 text-xs"
+                            />
+                          </div>
                         </div>
                       </div>
                     );
