@@ -167,6 +167,7 @@ function servicesForProvider(
     if (storageProvider === 'aws') return map.aws;
     if (storageProvider === 'gcp') return map.gcp;
     if (storageProvider === 'azure') return map.azure;
+    if (storageProvider === 'cloudinary') return map.cloudinary ?? [];
     return [];
   }
   // Azure has separate service values per database engine (postgresql vs mysql),
@@ -308,7 +309,7 @@ export default function CloudLinkPanel({
       const res = await sdkProxy.cloud.resources.list({
         cloud: selectedConnection.tag,
         service,
-        region: service === 'gcs' || service === 'blob' ? undefined : region || undefined,
+        region: service === 'gcs' || service === 'blob' || service === 'cloudinary' ? undefined : region || undefined,
       });
       return (res as any)?.resources || [];
     },
@@ -385,12 +386,15 @@ export default function CloudLinkPanel({
       resourceId ||
       provisionName ||
       '';
+    const normalizedFolder =
+      storageProvider === 'cloudinary' ? (bucket === '/' ? '' : bucket) : undefined;
     applyStorageDraft({
       cloud: selectedConnection.tag,
       type: storageProvider,
       linkedFromCloud: true,
-      bucketName: storageProvider === 'azure' ? undefined : bucket,
+      bucketName: storageProvider === 'azure' || storageProvider === 'cloudinary' ? undefined : bucket,
       containerName: storageProvider === 'azure' ? bucket : undefined,
+      ...(storageProvider === 'cloudinary' ? { folder: normalizedFolder } : {}),
       region: overrides?.region ?? region,
       location: overrides?.location ?? gcsLocation,
     });
@@ -585,6 +589,9 @@ export default function CloudLinkPanel({
       }
       if (service === 'blob') {
         provisionInput.containerName = provisionName || undefined;
+      }
+      if (service === 'cloudinary') {
+        provisionInput.folder = provisionName || undefined;
       }
       if (service === 'rds') {
         provisionInput.instance = provisionName || undefined;
