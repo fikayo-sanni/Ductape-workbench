@@ -621,8 +621,7 @@ export default function NewAgentTabContent({ tabId, data, onCancel, onSuccess }:
                 Create Agent
               </>
             )}
-            </Button>
-          </div>
+          </Button>
         </div>
       </div>
     </div>

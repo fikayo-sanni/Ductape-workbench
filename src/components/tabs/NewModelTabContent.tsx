@@ -839,8 +839,7 @@ export default function NewModelTabContent({
                 Create Model
               </>
             )}
-            </Button>
-          </div>
+          </Button>
         </div>
       </div>
     </div>
