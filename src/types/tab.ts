@@ -18,6 +18,7 @@ export type TabType =
   | 'resilience-invocation'
   | 'agent'
   | 'agent-run'
+  | 'model'
   | 'message-broker'
   | 'message-broker-events'
   | 'notification'

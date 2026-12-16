@@ -574,8 +574,8 @@ export default function ProductTabContent({
     }
     // Combined AI category (agents + models)
     if (category.id === 'intelligence') {
-      const agents = (product as any)?.agents || [];
-      const models = (product as any)?.models || [];
+      const agents = ((product as any)?.agents || []).filter((a: any) => a?.deleted !== true);
+      const models = ((product as any)?.models || []).filter((m: any) => m?.deleted !== true);
       return [
         ...agents.map((a: any) => ({...a, _resourceType: 'agent'})),
         ...models.map((m: any) => ({...m, _resourceType: 'model'})),
@@ -768,6 +768,55 @@ export default function ProductTabContent({
 
   const handleOpenComponent = (component: any, type: string) => {
     const defaultEnv = product?.envs?.[0] ?? { slug: 'prd', name: 'Production' };
+
+    // AI Models: open ModelTabContent (config + live prompt test)
+    if (type === 'model') {
+      openTab({
+        id: `model-${product?.tag || 'product'}-${component.tag}`,
+        type: 'model',
+        title: component.name || component.tag || 'AI Model',
+        itemId: component._id || component.tag,
+        data: {
+          ...component,
+          componentType: 'model',
+          productId: product?._id,
+          productTag: product?.tag,
+          productName: product?.name,
+          productEnvs: product?.envs || [],
+        },
+      });
+      return;
+    }
+
+    // AI Agents: open live AgentExplorerTab
+    if (type === 'agent') {
+      openTab({
+        id: `agent-explorer-${component.tag}-${defaultEnv.slug}`,
+        type: 'agent',
+        title: component.name || component.tag || 'AI Agent',
+        itemId: `${component.tag}-${defaultEnv.slug}`,
+        data: {
+          product: {
+            _id: product?._id,
+            tag: product?.tag,
+            name: product?.name,
+            logo: product?.logo,
+            envs: product?.envs || [],
+          },
+          agent: {
+            ...component,
+            name: component.name,
+            tag: component.tag,
+            productId: product?._id,
+            productTag: product?.tag,
+            productName: product?.name,
+            env: { slug: defaultEnv.slug },
+          },
+          isExplorer: true,
+        },
+      });
+      return;
+    }
 
     // Features: card click opens explorer (env chips open scoped explorer)
     if (type === 'feature') {
@@ -966,6 +1015,7 @@ export default function ProductTabContent({
         productNotifications: product?.notifications || [],
         productStorage: product?.storage || [],
         productSessions: product?.sessions || [],
+        productModels: ((product as any)?.models || []).filter((m: any) => m?.deleted !== true),
         isNew: true,
       },
       isDirty: true,
@@ -1095,6 +1145,7 @@ export default function ProductTabContent({
       job: 'job-explorer', // Opens JobExplorerTab (single job: past/future invocations, timeline, metrics)
       feature: 'feature', // Opens FeatureExplorerTab
       agent: 'agent', // Opens AgentExplorerTab
+      model: 'model', // Opens ModelTabContent
       fallback: 'fallback',
       quota: 'quota',
       healthcheck: 'healthcheck',
@@ -1197,9 +1248,10 @@ export default function ProductTabContent({
         isExplorer: true,
       };
     } else if (resourceType === 'agent') {
-      // AgentExplorerTab expects product object with tag, name, and envs
+      // AgentExplorerTab expects product object with _id, tag, name, and envs
       data = {
         product: {
+          _id: product?._id,
           tag: product?.tag,
           name: product?.name,
           logo: product?.logo,
@@ -1209,10 +1261,22 @@ export default function ProductTabContent({
           ...resource,
           name: resource.name,
           tag: resource.tag,
+          productId: product?._id,
           productTag: product?.tag,
+          productName: product?.name,
           env: {slug: env.slug},
         },
         isExplorer: true,
+      };
+    } else if (resourceType === 'model') {
+      data = {
+        ...resource,
+        componentType: 'model',
+        productId: product?._id,
+        productTag: product?.tag,
+        productName: product?.name,
+        productEnvs: product?.envs || [],
+        selectedEnv: env,
       };
     } else if (resourceType === 'session') {
       // SessionActivityTab expects session, sessionTag, productTag, productName

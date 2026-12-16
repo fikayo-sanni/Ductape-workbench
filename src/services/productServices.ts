@@ -136,6 +136,112 @@ const deleteProduct = async (data: {
   });
 };
 
+const createProductAgent = async (data: {
+  product_id: string;
+  workspace_id: string;
+  user_id: string;
+  public_key: string;
+  agent: {
+    tag: string;
+    name: string;
+    description?: string;
+    model: {
+      provider: 'anthropic' | 'openai' | 'google' | 'cohere' | 'custom';
+      model: string;
+      temperature?: number;
+      maxTokens?: number;
+      topP?: number;
+      apiKeyRef?: string;
+      baseUrl?: string;
+      timeout?: number;
+    };
+    systemPrompt: string;
+    tools: Array<any>;
+    termination?: {
+      maxIterations?: number;
+      maxTokens?: number;
+      timeout?: number;
+      allowManualStop?: boolean;
+    };
+    envs?: Array<{
+      slug: string;
+      active?: boolean;
+    }>;
+  };
+}): Promise<void> => {
+  const { product_id, workspace_id, user_id, public_key, agent } = data;
+  await apiClient.put(`/integrations/v1/${product_id}`, {
+    ...agent,
+    component: 'agent',
+    action: 'create',
+    workspace_id,
+    user_id,
+    public_key,
+  });
+};
+
+const updateProductAgent = async (data: {
+  product_id: string;
+  workspace_id: string;
+  user_id: string;
+  public_key: string;
+  agent: {
+    tag: string;
+    name?: string;
+    description?: string;
+    model?: {
+      provider?: 'anthropic' | 'openai' | 'google' | 'cohere' | 'custom';
+      model?: string;
+      temperature?: number;
+      maxTokens?: number;
+      topP?: number;
+      apiKeyRef?: string;
+      baseUrl?: string;
+      timeout?: number;
+    };
+    systemPrompt?: string;
+    tools?: Array<any>;
+    termination?: {
+      maxIterations?: number;
+      maxTokens?: number;
+      timeout?: number;
+      allowManualStop?: boolean;
+    };
+    envs?: Array<{
+      slug: string;
+      active?: boolean;
+    }>;
+  };
+}): Promise<void> => {
+  const { product_id, workspace_id, user_id, public_key, agent } = data;
+  await apiClient.put(`/integrations/v1/${product_id}`, {
+    ...agent,
+    component: 'agent',
+    action: 'update',
+    workspace_id,
+    user_id,
+    public_key,
+  });
+};
+
+const deleteProductAgent = async (data: {
+  product_id: string;
+  workspace_id: string;
+  user_id: string;
+  public_key: string;
+  tag: string;
+}): Promise<void> => {
+  const { product_id, workspace_id, user_id, public_key, tag } = data;
+  await apiClient.put(`/integrations/v1/${product_id}`, {
+    tag,
+    component: 'agent',
+    action: 'delete',
+    workspace_id,
+    user_id,
+    public_key,
+  });
+};
+
 const productServices = {
   updateProductLogo,
   updateHealthcheckStrategy,
@@ -144,6 +250,9 @@ const productServices = {
   createProduct,
   fetchProductApps,
   deleteProduct,
+  createProductAgent,
+  updateProductAgent,
+  deleteProductAgent,
 };
 
 export default productServices;

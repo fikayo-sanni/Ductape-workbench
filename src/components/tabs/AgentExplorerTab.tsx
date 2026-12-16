@@ -1,5 +1,4 @@
-import { ResourceMetricCard } from '@/components/resource-overview/ResourceMetricCard';
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Play,
   Search,
@@ -15,23 +14,27 @@ import {
   Pause,
   Calendar,
   LayoutGrid,
-  BarChart3,
   AlertCircle,
-  TrendingUp,
-  TrendingDown,
-  ArrowUpRight,
-  ArrowDownRight,
-  MessageSquare,
-  Wrench,
   Zap,
-  DollarSign,
-  User,
-  Webhook,
   LayoutDashboard,
+  Settings2,
+  Save,
+  Trash2,
+  StopCircle,
+  Send,
 } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Slider } from '@/components/ui/slider';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import {
   Dialog,
   DialogContent,
@@ -41,22 +44,37 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { ActivityTimelinePanel } from '@/components/activity/ActivityTimelinePanel';
 import toast from 'react-hot-toast';
 import { useWorkbenchStore } from '@/stores/workbench-store';
+import { useAuth } from '@/store/useAuth';
+import { useSDKProxy } from '@/services/sdkProxy';
+import productServices from '@/services/productServices';
+import { extractSdkProxyErrorMessage } from '@/utils/sdkProxyError';
+import { LLM_PROVIDERS, type LLMProvider } from './NewModelTabContent';
 
 interface AgentExplorerTabProps {
+  tabId?: string;
+  product?: {
+    _id?: string;
+    tag?: string;
+    name?: string;
+    envs?: Array<{ slug: string; env_name?: string; name?: string }>;
+  };
   agent?: {
+    _id?: string;
     name?: string;
     tag?: string;
+    description?: string;
+    model?: any;
+    systemPrompt?: string;
+    tools?: any[];
+    termination?: any;
+    envs?: Array<{ slug: string; active?: boolean }>;
+    productId?: string;
     productTag?: string;
+    productName?: string;
     env?: {
       slug?: string;
     };
@@ -109,984 +127,1300 @@ interface AgentRun {
   tags?: string[];
 }
 
-// Generate realistic dummy data
-const generateDummyRuns = (): AgentRun[] => {
-  const triggers: AgentRun['triggeredBy'][] = ['manual', 'api', 'webhook', 'event', 'schedule'];
-  const users = ['john.doe@company.com', 'jane.smith@company.com', 'system', 'api-service'];
-  const models = ['claude-3-5-sonnet', 'claude-3-opus', 'gpt-4-turbo', 'gpt-4o'];
-  const sampleInputs = [
-    'Analyze the customer feedback data and provide insights on common pain points',
-    'Generate a summary report for Q4 sales performance',
-    'Help me debug this API integration issue with the payment gateway',
-    'Create a marketing email draft for our new product launch',
-    'Review the code changes in PR #234 and suggest improvements',
-    'Research competitors in the fintech space and compile a report',
-    'Draft a response to the customer complaint about delayed shipping',
-    'Summarize the key points from today\'s team meeting notes',
-  ];
-  const sampleOutputs = [
-    'Based on my analysis of 1,247 customer feedback entries, I\'ve identified 5 key pain points...',
-    'Q4 Sales Summary: Total revenue increased by 23% compared to Q3, with the highest growth in...',
-    'I\'ve identified the issue - the webhook signature validation is failing due to...',
-    'Here\'s a draft email that highlights the key features while maintaining our brand voice...',
-    'I\'ve reviewed the changes and found 3 areas that could be improved for better performance...',
-    'I\'ve compiled research on 8 key competitors. Here are the main findings...',
-    'I\'ve drafted a response that acknowledges the issue and offers a concrete resolution...',
-    'Meeting Summary: 4 action items were discussed, with deadlines set for...',
-  ];
+type SidebarView = 'overview' | 'runs' | 'timeline' | 'config';
 
-  const runs: AgentRun[] = [];
-  const now = new Date();
-
-  for (let i = 0; i < 30; i++) {
-    const startTime = new Date(now.getTime() - i * 1000 * 60 * 45 - Math.random() * 1000 * 60 * 20);
-    const baseDuration = Math.floor(Math.random() * 90000) + 8000;
-    const statuses: RunStatus[] = ['completed', 'completed', 'completed', 'completed', 'completed', 'failed', 'running', 'cancelled'];
-    const status = i === 0 ? 'running' : statuses[Math.floor(Math.random() * statuses.length)];
-    const duration = status === 'running' ? null : baseDuration;
-    const endTime = status === 'running' ? null : new Date(startTime.getTime() + baseDuration);
-
-    const inputIdx = Math.floor(Math.random() * sampleInputs.length);
-    const toolCallCount = Math.floor(Math.random() * 6) + 1;
-    const inputTokens = Math.floor(Math.random() * 2500) + 800;
-    const outputTokens = Math.floor(Math.random() * 1500) + 300;
-    const totalTokens = inputTokens + outputTokens;
-    const cost = (inputTokens * 0.003 + outputTokens * 0.015) / 1000;
-
-    const messageCount = Math.floor(Math.random() * 4) + 2;
-    const messages: AgentMessage[] = [];
-
-    messages.push({
-      id: `msg_${i}_0`,
-      role: 'user',
-      content: sampleInputs[inputIdx],
-      timestamp: startTime.toISOString(),
-    });
-
-    for (let j = 1; j < messageCount; j++) {
-      const hasToolCalls = j % 2 === 1 && Math.random() > 0.4;
-      const toolCalls: ToolCall[] = hasToolCalls ? Array.from({ length: Math.floor(Math.random() * 2) + 1 }, (_, k) => ({
-        id: `tool_${i}_${j}_${k}`,
-        name: ['search_database', 'call_api', 'read_file', 'execute_query', 'analyze_data'][Math.floor(Math.random() * 5)],
-        input: { query: 'sample query', limit: 10 },
-        output: { results: [], count: Math.floor(Math.random() * 100) },
-        status: 'completed' as const,
-        duration: Math.floor(Math.random() * 1500) + 200,
-        timestamp: new Date(startTime.getTime() + j * (baseDuration / messageCount)).toISOString(),
-      })) : [];
-
-      messages.push({
-        id: `msg_${i}_${j}`,
-        role: j % 2 === 1 ? 'assistant' : 'user',
-        content: j % 2 === 1 ? sampleOutputs[inputIdx] : 'Can you elaborate on that point?',
-        timestamp: new Date(startTime.getTime() + j * (baseDuration / messageCount)).toISOString(),
-        toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
-        reasoning: j % 2 === 1 && Math.random() > 0.5 ? 'Analyzing the request to determine the best approach...' : undefined,
-        metadata: j % 2 === 1 ? {
-          model: models[Math.floor(Math.random() * models.length)],
-          tokens: { input: Math.floor(inputTokens / messageCount), output: Math.floor(outputTokens / messageCount) },
-        } : undefined,
-      });
-    }
-
-    runs.push({
-      id: `agent_${(10000 - i).toString(36)}${Math.random().toString(36).substr(2, 4)}`,
-      runNumber: 10000 - i,
-      status,
-      startedAt: startTime.toISOString(),
-      completedAt: endTime?.toISOString() || null,
-      duration,
-      input: sampleInputs[inputIdx],
-      output: status === 'completed' ? sampleOutputs[inputIdx] : null,
-      error: status === 'failed' ? 'Rate limit exceeded. Please try again later.' : undefined,
-      messages,
-      toolCalls: toolCallCount,
-      tokens: { input: inputTokens, output: outputTokens, total: totalTokens },
-      cost,
-      triggeredBy: triggers[Math.floor(Math.random() * triggers.length)],
-      triggeredByUser: users[Math.floor(Math.random() * users.length)],
-      version: `v${Math.floor(Math.random() * 2) + 1}.${Math.floor(Math.random() * 5)}`,
-      model: models[Math.floor(Math.random() * models.length)],
-      tags: Math.random() > 0.8 ? ['priority'] : undefined,
-    });
-  }
-
-  return runs;
+const normalizeStatus = (raw?: string): RunStatus => {
+  const s = String(raw || '').toLowerCase();
+  if (s === 'completed' || s === 'success') return 'completed';
+  if (s === 'failed' || s === 'error') return 'failed';
+  if (s === 'running' || s === 'processing' || s === 'waiting_approval' || s === 'paused') return 'running';
+  if (s === 'cancelled' || s === 'canceled') return 'cancelled';
+  if (s === 'timeout') return 'timeout';
+  return 'pending';
 };
 
-const DUMMY_RUNS = generateDummyRuns();
-
-// Sparkline component for mini charts
-const Sparkline = ({ data, color, height = 32 }: { data: number[]; color: string; height?: number }) => {
-  const max = Math.max(...data, 1);
-  const min = Math.min(...data, 0);
-  const range = max - min || 1;
-
-  const points = data.map((value, index) => {
-    const x = (index / (data.length - 1)) * 100;
-    const y = height - ((value - min) / range) * height;
-    return `${x},${y}`;
-  }).join(' ');
-
-  return (
-    <svg viewBox={`0 0 100 ${height}`} className="w-full" style={{ height }} preserveAspectRatio="none">
-      <defs>
-        <linearGradient id={`gradient-${color}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={color} stopOpacity="0.3" />
-          <stop offset="100%" stopColor={color} stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <polygon
-        points={`0,${height} ${points} 100,${height}`}
-        fill={`url(#gradient-${color})`}
-      />
-      <polyline
-        points={points}
-        fill="none"
-        stroke={color}
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        vectorEffect="non-scaling-stroke"
-      />
-    </svg>
-  );
-};
-
-// Format helpers
 const formatDuration = (ms: number | null) => {
-  if (!ms) return '—';
-  if (ms < 1000) return `${ms}ms`;
+  if (ms == null || ms <= 0) return '—';
+  if (ms < 1000) return `${Math.round(ms)}ms`;
   if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`;
-  if (ms < 3600000) return `${Math.floor(ms / 60000)}m ${Math.floor((ms % 60000) / 1000)}s`;
-  return `${Math.floor(ms / 3600000)}h ${Math.floor((ms % 3600000) / 60000)}m`;
+  return `${Math.floor(ms / 60000)}m ${Math.floor((ms % 60000) / 1000)}s`;
 };
 
-const formatTime = (dateStr: string, relative = true) => {
+const formatRelativeTime = (dateStr: string) => {
   const date = new Date(dateStr);
-  const now = new Date();
-  const diff = now.getTime() - date.getTime();
-
-  if (relative) {
-    if (diff < 60000) return 'Just now';
-    if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
-    if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`;
-    if (diff < 172800000) return 'Yesterday';
-  }
-
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  if (Number.isNaN(date.getTime())) return '—';
+  const diff = Date.now() - date.getTime();
+  if (diff < 60000) return 'just now';
+  if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
+  if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`;
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 };
 
-const formatCost = (cost: number) => `$${cost.toFixed(4)}`;
-const formatTokens = (tokens: number) => tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : tokens.toString();
+const getStatusBadge = (status: RunStatus) => {
+  switch (status) {
+    case 'completed':
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-700">
+          <CheckCircle className="h-3 w-3" />
+          Completed
+        </span>
+      );
+    case 'failed':
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700">
+          <XCircle className="h-3 w-3" />
+          Failed
+        </span>
+      );
+    case 'running':
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-700">
+          <Loader2 className="h-3 w-3 animate-spin" />
+          Running
+        </span>
+      );
+    case 'cancelled':
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-grey-200 text-grey-700">
+          <Pause className="h-3 w-3" />
+          Cancelled
+        </span>
+      );
+    case 'timeout':
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-700">
+          <Timer className="h-3 w-3" />
+          Timeout
+        </span>
+      );
+    default:
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-grey-100 text-grey-600">
+          <Clock className="h-3 w-3" />
+          Pending
+        </span>
+      );
+  }
+};
 
-export default function AgentExplorerTab({ agent = {} }: AgentExplorerTabProps) {
-  const { setSidebarCollapsed, openTab } = useWorkbenchStore();
+function mapSdkResultToRun(
+  raw: any,
+  index: number,
+  fallbackModel: string,
+  fallbackInput: string,
+  userEmail?: string,
+): AgentRun {
+  const id = raw?.execution_id || raw?.id || `exec_${Date.now()}_${index}`;
+  const startedAt = raw?.startedAt
+    ? new Date(raw.startedAt).toISOString()
+    : new Date().toISOString();
+  const completedAt = raw?.completedAt
+    ? new Date(raw.completedAt).toISOString()
+    : null;
+  const duration =
+    typeof raw?.duration === 'number'
+      ? raw.duration
+      : completedAt
+        ? Math.max(0, new Date(completedAt).getTime() - new Date(startedAt).getTime())
+        : null;
 
-  const agentName = agent.name || 'Customer Support Agent';
-  const agentTag = agent.tag || 'support-agent';
-  const envSlug = agent.env?.slug || 'production';
+  const usage = raw?.usage || {};
+  const inputTokens = Number(usage.promptTokens ?? usage.inputTokens ?? usage.input ?? 0);
+  const outputTokens = Number(usage.completionTokens ?? usage.outputTokens ?? usage.output ?? 0);
+  const totalTokens = Number(usage.totalTokens ?? usage.total ?? inputTokens + outputTokens);
+
+  const rawMessages: any[] = Array.isArray(raw?.messages) ? raw.messages : [];
+  const messages: AgentMessage[] = rawMessages.map((m, mIdx) => ({
+    id: m.id || `${id}_msg_${mIdx}`,
+    role: m.role || 'assistant',
+    content:
+      typeof m.content === 'string'
+        ? m.content
+        : m.content != null
+          ? JSON.stringify(m.content, null, 2)
+          : '',
+    timestamp: m.timestamp ? new Date(m.timestamp).toISOString() : startedAt,
+    toolCalls: Array.isArray(m.toolCalls) ? m.toolCalls : undefined,
+    reasoning: m.reasoning,
+    metadata: m.metadata,
+  }));
+
+  const outputText =
+    raw?.output == null
+      ? null
+      : typeof raw.output === 'string'
+        ? raw.output
+        : JSON.stringify(raw.output, null, 2);
+
+  return {
+    id,
+    runNumber: index + 1,
+    status: normalizeStatus(raw?.status),
+    startedAt,
+    completedAt,
+    duration,
+    input: raw?.input || fallbackInput || '—',
+    output: outputText,
+    error: raw?.error ? String(raw.error) : undefined,
+    messages,
+    toolCalls: Array.isArray(raw?.toolCalls)
+      ? raw.toolCalls.length
+      : Number(raw?.iterations ?? 0),
+    tokens: {
+      input: inputTokens,
+      output: outputTokens,
+      total: totalTokens,
+    },
+    cost: Number(raw?.costUsd ?? usage?.costUsd ?? 0),
+    triggeredBy: 'manual',
+    triggeredByUser: userEmail,
+    version: 'live',
+    model: fallbackModel || '—',
+  };
+}
+
+export default function AgentExplorerTab({
+  tabId,
+  product: propProduct,
+  agent: initialAgent,
+}: AgentExplorerTabProps) {
+  const { openTab, closeTab, updateTab, activeTabId } = useWorkbenchStore();
+  const { user, currentWorkspaceId } = useAuth();
+  const queryClient = useQueryClient();
+
+  const productId = propProduct?._id || initialAgent?.productId || '';
+  const productTag = propProduct?.tag || initialAgent?.productTag || '';
+  const agentTag = initialAgent?.tag || '';
+
+  const sdkProxy = useSDKProxy(
+    productTag && user?._id
+      ? {
+          workspace_id: currentWorkspaceId || '',
+          user_id: user._id || '',
+          token: user.auth_token || '',
+          public_key: user.public_key || '',
+        }
+      : null,
+  );
+
+  // Fetch live product so agent config, envs, and models stay fresh
+  const { data: productRes } = useQuery({
+    queryKey: ['product', productId],
+    queryFn: () =>
+      productServices.fetchProduct({
+        product_id: productId,
+        workspace_id: currentWorkspaceId || '',
+        user_id: user?._id || '',
+        public_key: user?.public_key || '',
+      }),
+    enabled: Boolean(productId && user?._id && currentWorkspaceId),
+  });
+
+  const liveProduct = productRes?.data;
+  const liveAgent = useMemo(() => {
+    const fromProduct = ((liveProduct as any)?.agents || []).find(
+      (a: any) => a.tag === agentTag && !a.deleted,
+    );
+    return fromProduct || initialAgent || {};
+  }, [liveProduct, agentTag, initialAgent]);
+
+  const productEnvs = useMemo(() => {
+    const envs =
+      liveProduct?.envs ||
+      propProduct?.envs ||
+      liveAgent?.envs ||
+      [];
+    return envs as Array<{ slug: string; env_name?: string; name?: string }>;
+  }, [liveProduct?.envs, propProduct?.envs, liveAgent?.envs]);
+
+  const productModels = useMemo(
+    () => (((liveProduct as any)?.models || []) as Array<any>).filter((m) => !m?.deleted),
+    [liveProduct],
+  );
+
+  const [selectedEnv, setSelectedEnv] = useState<string>(
+    initialAgent?.env?.slug || productEnvs[0]?.slug || '',
+  );
 
   useEffect(() => {
-    setSidebarCollapsed(true);
-  }, [setSidebarCollapsed]);
+    if (!selectedEnv && productEnvs.length > 0) {
+      setSelectedEnv(productEnvs[0].slug);
+    }
+  }, [selectedEnv, productEnvs]);
 
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [isExecuting, setIsExecuting] = useState(false);
-  const [showExecuteModal, setShowExecuteModal] = useState(false);
-  const [executeInput, setExecuteInput] = useState('');
-  const [statusFilter, setStatusFilter] = useState<RunStatus | 'all'>('all');
+  const agentName = liveAgent?.name || agentTag || 'Agent';
+  const agentModelLabel =
+    typeof liveAgent?.model === 'string'
+      ? liveAgent.model
+      : liveAgent?.model?.model || '—';
+
+  const [activeView, setActiveView] = useState<SidebarView>('overview');
   const [searchQuery, setSearchQuery] = useState('');
-  const [timeRange, setTimeRange] = useState<'1h' | '24h' | '7d' | '30d' | 'all'>('24h');
-  const [listViewMode, setListViewMode] = useState<'list' | 'timeline'>('list');
-  const [viewMode, setViewMode] = useState<'overview' | 'runs'>('overview');
+  const [statusFilter, setStatusFilter] = useState<string>('all');
 
-  const handleOpenRun = (run: AgentRun) => {
-    openTab({
-      id: `agent-run-${run.id}`,
-      type: 'agent-run',
-      title: `Run #${run.runNumber}`,
-      itemId: run.id,
-      data: { run, agentName, agentTag },
-    });
-  };
+  // Local session runs (populated immediately when user executes or dispatches from Workbench)
+  const [sessionRuns, setSessionRuns] = useState<AgentRun[]>([]);
 
-  const filteredRuns = useMemo(() => {
-    return DUMMY_RUNS.filter((run) => {
-      const matchesStatus = statusFilter === 'all' || run.status === statusFilter;
-      const matchesSearch = searchQuery === '' ||
-        run.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        run.runNumber.toString().includes(searchQuery) ||
-        run.input.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchesStatus && matchesSearch;
+  // Fetch active runs from SDK proxy
+  const {
+    data: remoteListRes,
+    isLoading: isLoadingRuns,
+    isFetching: isRefreshingRuns,
+    refetch: refetchRuns,
+  } = useQuery({
+    queryKey: ['agent-runs', productTag, selectedEnv, agentTag],
+    queryFn: async () => {
+      if (!sdkProxy || !productTag || !agentTag) return { executions: [], total: 0 };
+      return sdkProxy.agents.list({
+        product: productTag,
+        env: selectedEnv || undefined,
+        agent: agentTag,
+        limit: 50,
+      });
+    },
+    enabled: Boolean(sdkProxy && productTag && agentTag),
+  });
+
+  // Merge remote executions with session runs (deduplicated by execution id)
+  const runs = useMemo(() => {
+    const byId = new Map<string, AgentRun>();
+    for (const r of sessionRuns) {
+      byId.set(r.id, r);
+    }
+    const remoteExecs: any[] = Array.isArray(remoteListRes?.executions)
+      ? remoteListRes.executions
+      : [];
+    remoteExecs.forEach((exec, idx) => {
+      const mapped = mapSdkResultToRun(
+        exec,
+        idx,
+        agentModelLabel,
+        exec.input || '—',
+        user?.email,
+      );
+      const existing = byId.get(mapped.id);
+      if (existing) {
+        byId.set(mapped.id, {
+          ...existing,
+          status: mapped.status,
+          completedAt: mapped.completedAt ?? existing.completedAt,
+          duration: mapped.duration ?? existing.duration,
+          tokens: mapped.tokens.total > 0 ? mapped.tokens : existing.tokens,
+        });
+      } else {
+        byId.set(mapped.id, mapped);
+      }
     });
-  }, [statusFilter, searchQuery]);
+    return Array.from(byId.values())
+      .sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime())
+      .map((r, idx, arr) => ({ ...r, runNumber: arr.length - idx }));
+  }, [sessionRuns, remoteListRes, agentModelLabel, user?.email]);
+
+  // Run dialog state
+  const [showRunDialog, setShowRunDialog] = useState(false);
+  const [runInput, setRunInput] = useState('');
+  const [runContextJson, setRunContextJson] = useState('');
+  const [runMode, setRunMode] = useState<'sync' | 'dispatch'>('sync');
+  const [isExecuting, setIsExecuting] = useState(false);
+
+  // Configuration edit state
+  const [editName, setEditName] = useState(liveAgent?.name || '');
+  const [editDescription, setEditDescription] = useState(liveAgent?.description || '');
+  const [editProvider, setEditProvider] = useState<LLMProvider>(
+    (liveAgent?.model?.provider || 'anthropic') as LLMProvider,
+  );
+  const [editModelId, setEditModelId] = useState(
+    typeof liveAgent?.model === 'string'
+      ? liveAgent.model
+      : liveAgent?.model?.model || '',
+  );
+  const [editTemperature, setEditTemperature] = useState<number>(
+    typeof liveAgent?.model?.temperature === 'number' ? liveAgent.model.temperature : 0.7,
+  );
+  const [editMaxTokens, setEditMaxTokens] = useState<string>(
+    liveAgent?.model?.maxTokens != null ? String(liveAgent.model.maxTokens) : '',
+  );
+  const [editApiKeyRef, setEditApiKeyRef] = useState<string>(
+    liveAgent?.model?.apiKeyRef || '',
+  );
+  const [editBaseUrl, setEditBaseUrl] = useState<string>(
+    liveAgent?.model?.baseUrl || '',
+  );
+  const [editSystemPrompt, setEditSystemPrompt] = useState<string>(
+    liveAgent?.systemPrompt || '',
+  );
+  const [editMaxIterations, setEditMaxIterations] = useState<string>(
+    liveAgent?.termination?.maxIterations != null
+      ? String(liveAgent.termination.maxIterations)
+      : '10',
+  );
+  const [editTimeoutMs, setEditTimeoutMs] = useState<string>(
+    liveAgent?.termination?.timeout != null
+      ? String(liveAgent.termination.timeout)
+      : '60000',
+  );
+  const [isSavingConfig, setIsSavingConfig] = useState(false);
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  useEffect(() => {
+    if (!liveAgent) return;
+    setEditName(liveAgent.name || '');
+    setEditDescription(liveAgent.description || '');
+    setEditProvider((liveAgent.model?.provider || 'anthropic') as LLMProvider);
+    setEditModelId(
+      typeof liveAgent.model === 'string'
+        ? liveAgent.model
+        : liveAgent.model?.model || '',
+    );
+    setEditTemperature(
+      typeof liveAgent.model?.temperature === 'number' ? liveAgent.model.temperature : 0.7,
+    );
+    setEditMaxTokens(
+      liveAgent.model?.maxTokens != null ? String(liveAgent.model.maxTokens) : '',
+    );
+    setEditApiKeyRef(liveAgent.model?.apiKeyRef || '');
+    setEditBaseUrl(liveAgent.model?.baseUrl || '');
+    setEditSystemPrompt(liveAgent.systemPrompt || '');
+    setEditMaxIterations(
+      liveAgent.termination?.maxIterations != null
+        ? String(liveAgent.termination.maxIterations)
+        : '10',
+    );
+    setEditTimeoutMs(
+      liveAgent.termination?.timeout != null
+        ? String(liveAgent.termination.timeout)
+        : '60000',
+    );
+  }, [liveAgent]);
 
   const metrics = useMemo(() => {
-    const runs = DUMMY_RUNS;
     const total = runs.length;
-    const completed = runs.filter(r => r.status === 'completed').length;
-    const failed = runs.filter(r => r.status === 'failed').length;
-    const running = runs.filter(r => r.status === 'running').length;
+    const completed = runs.filter((r) => r.status === 'completed').length;
+    const failed = runs.filter((r) => r.status === 'failed').length;
+    const running = runs.filter((r) => r.status === 'running').length;
+    const successRate = total > 0 ? Math.round((completed / total) * 100) : null;
+    const durations = runs.map((r) => r.duration).filter((d): d is number => d != null && d > 0);
+    const avgDuration =
+      durations.length > 0
+        ? Math.round(durations.reduce((sum, d) => sum + d, 0) / durations.length)
+        : null;
+    const totalTokens = runs.reduce((sum, r) => sum + (r.tokens?.total || 0), 0);
+    return { total, completed, failed, running, successRate, avgDuration, totalTokens };
+  }, [runs]);
 
-    const completedRuns = runs.filter(r => r.duration !== null);
-    const durations = completedRuns.map(r => r.duration!).sort((a, b) => a - b);
-    const avgDuration = durations.length > 0 ? durations.reduce((a, b) => a + b, 0) / durations.length : 0;
-
-    const successRate = total > 0 ? (completed / (total - running)) * 100 : 0;
-    const totalCost = runs.reduce((sum, r) => sum + r.cost, 0);
-    const totalTokens = runs.reduce((sum, r) => sum + r.tokens.total, 0);
-    const totalToolCalls = runs.reduce((sum, r) => sum + r.toolCalls, 0);
-
-    // Generate sparkline data (last 24 data points)
-    const sparklineData = Array.from({ length: 24 }, (_, i) => {
-      const hourRuns = runs.filter(r => {
-        const runTime = new Date(r.startedAt).getTime();
-        const hourStart = Date.now() - (24 - i) * 3600000;
-        const hourEnd = hourStart + 3600000;
-        return runTime >= hourStart && runTime < hourEnd;
-      });
-      return hourRuns.length;
+  const filteredRuns = useMemo(() => {
+    return runs.filter((run) => {
+      if (statusFilter !== 'all' && run.status !== statusFilter) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        return (
+          run.id.toLowerCase().includes(q) ||
+          run.input.toLowerCase().includes(q) ||
+          (run.output || '').toLowerCase().includes(q)
+        );
+      }
+      return true;
     });
+  }, [runs, statusFilter, searchQuery]);
 
-    const errorSparkline = Array.from({ length: 24 }, (_, i) => {
-      const hourRuns = runs.filter(r => {
-        const runTime = new Date(r.startedAt).getTime();
-        const hourStart = Date.now() - (24 - i) * 3600000;
-        const hourEnd = hourStart + 3600000;
-        return runTime >= hourStart && runTime < hourEnd && r.status === 'failed';
+  const openRunDetail = useCallback(
+    (run: AgentRun) => {
+      openTab({
+        id: `agent-run-${run.id}`,
+        type: 'agent-run',
+        title: `${agentName} #${run.runNumber}`,
+        data: {
+          run,
+          agentName,
+          agentTag,
+        },
       });
-      return hourRuns.length;
-    });
+    },
+    [openTab, agentName, agentTag],
+  );
 
-    // Generate 7-day activity stats
-    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    const today = new Date();
-    const dayOfWeek = today.getDay() === 0 ? 6 : today.getDay() - 1;
-
-    // Use seeded random based on agent tag for consistent display
-    const seed = (agentTag || '').split('').reduce((acc: number, char: string) => acc + char.charCodeAt(0), 0);
-    const seededRandom = (offset: number) => {
-      const x = Math.sin(seed + offset) * 10000;
-      return x - Math.floor(x);
-    };
-
-    const weeklyStats = {
-      conversations: Math.floor(seededRandom(1) * 500) + 100 + total,
-      successful: Math.floor(seededRandom(2) * 450) + 90 + completed,
-      failed: Math.floor(seededRandom(3) * 30) + 5 + failed,
-      totalTokens7d: Math.floor(seededRandom(4) * 500000) + 100000 + totalTokens,
-      totalCost7d: totalCost + (seededRandom(5) * 50),
-      toolCalls7d: Math.floor(seededRandom(6) * 2000) + 500 + totalToolCalls,
-      avgResponseTime: Math.floor(seededRandom(7) * 15000) + 5000,
-      dailyTrend: days.map((day, idx) => ({
-        day,
-        conversations: idx <= dayOfWeek ? Math.floor(seededRandom(8 + idx) * 80) + 15 : 0,
-        tokens: idx <= dayOfWeek ? Math.floor(seededRandom(15 + idx) * 80000) + 15000 : 0,
-      })),
-    };
-
-    return { total, completed, failed, running, avgDuration, successRate, totalCost, totalTokens, totalToolCalls, sparklineData, errorSparkline, weeklyStats };
-  }, [agentTag]);
-
-  const handleRefresh = async () => {
-    setIsRefreshing(true);
-    await new Promise(r => setTimeout(r, 800));
-    setIsRefreshing(false);
-    toast.success('Data refreshed');
-  };
-
-  const handleExecuteAgent = async () => {
-    if (!executeInput.trim()) {
-      toast.error('Please enter a message');
+  const handleRunAgent = async () => {
+    if (!sdkProxy || !productTag || !agentTag) {
+      toast.error('SDK session is not ready');
       return;
     }
+    if (!selectedEnv) {
+      toast.error('Select an environment first');
+      return;
+    }
+    if (!runInput.trim()) {
+      toast.error('Enter an input prompt for the agent');
+      return;
+    }
+
+    let parsedContext: Record<string, any> | undefined;
+    if (runContextJson.trim()) {
+      try {
+        parsedContext = JSON.parse(runContextJson);
+      } catch {
+        toast.error('Context must be valid JSON');
+        return;
+      }
+    }
+
     setIsExecuting(true);
-    await new Promise(r => setTimeout(r, 1200));
-    toast.success('Agent conversation started');
-    setShowExecuteModal(false);
-    setExecuteInput('');
-    setIsExecuting(false);
+    const started = performance.now();
+    try {
+      if (runMode === 'sync') {
+        const result = await sdkProxy.agents.run({
+          product: productTag,
+          env: selectedEnv,
+          tag: agentTag,
+          input: runInput.trim(),
+          ...(parsedContext ? { context: parsedContext } : {}),
+        });
+        const elapsed = Math.round(performance.now() - started);
+        const mapped = mapSdkResultToRun(
+          {
+            ...result,
+            duration: result?.duration ?? elapsed,
+            completedAt: result?.completedAt ?? new Date().toISOString(),
+          },
+          sessionRuns.length,
+          agentModelLabel,
+          runInput.trim(),
+          user?.email,
+        );
+        setSessionRuns((prev) => [mapped, ...prev]);
+        setShowRunDialog(false);
+        setRunInput('');
+        setRunContextJson('');
+        toast.success(
+          mapped.status === 'failed'
+            ? `Agent run finished with error`
+            : `Agent run completed in ${formatDuration(mapped.duration)}`,
+        );
+        openRunDetail(mapped);
+      } else {
+        const dispatched = await sdkProxy.agents.dispatch({
+          product: productTag,
+          env: selectedEnv,
+          tag: agentTag,
+          input: runInput.trim(),
+          ...(parsedContext ? { context: parsedContext } : {}),
+        });
+        const mapped = mapSdkResultToRun(
+          {
+            execution_id: dispatched?.execution_id || dispatched?.job_id,
+            status: 'running',
+            startedAt: new Date().toISOString(),
+          },
+          sessionRuns.length,
+          agentModelLabel,
+          runInput.trim(),
+          user?.email,
+        );
+        setSessionRuns((prev) => [mapped, ...prev]);
+        setShowRunDialog(false);
+        setRunInput('');
+        setRunContextJson('');
+        toast.success(`Agent dispatched (${mapped.id})`);
+        refetchRuns();
+      }
+    } catch (error: any) {
+      const msg =
+        extractSdkProxyErrorMessage(error) ||
+        error?.message ||
+        'Agent execution failed';
+      toast.error(msg);
+    } finally {
+      setIsExecuting(false);
+    }
   };
 
-  const getStatusConfig = (status: RunStatus) => {
-    const configs = {
-      completed: { icon: CheckCircle, color: 'text-green', bg: 'bg-green/10', border: 'border-green/30', label: 'Completed', animate: false, dotColor: 'bg-green' },
-      failed: { icon: XCircle, color: 'text-red', bg: 'bg-red/10', border: 'border-red/30', label: 'Failed', animate: false, dotColor: 'bg-red' },
-      running: { icon: Loader2, color: 'text-purple-500', bg: 'bg-purple-500/10', border: 'border-purple-500/30', label: 'Running', animate: true, dotColor: 'bg-purple-500' },
-      pending: { icon: Clock, color: 'text-grey-200', bg: 'bg-grey-400/10', border: 'border-grey-400/30', label: 'Pending', animate: false, dotColor: 'bg-grey-400' },
-      cancelled: { icon: Pause, color: 'text-orange', bg: 'bg-orange/10', border: 'border-orange/30', label: 'Cancelled', animate: false, dotColor: 'bg-orange' },
-      timeout: { icon: AlertCircle, color: 'text-yellow', bg: 'bg-yellow/10', border: 'border-yellow/30', label: 'Timeout', animate: false, dotColor: 'bg-yellow' },
-    };
-    return configs[status] || configs.pending;
+  const handleSignalRun = async (
+    executionId: string,
+    signal: 'cancel' | 'pause' | 'resume',
+  ) => {
+    if (!sdkProxy || !productTag || !selectedEnv) return;
+    try {
+      await sdkProxy.agents.signal({
+        product: productTag,
+        env: selectedEnv,
+        execution_id: executionId,
+        signal,
+      });
+      toast.success(`Sent "${signal}" signal to ${executionId}`);
+      refetchRuns();
+    } catch (error: any) {
+      toast.error(
+        extractSdkProxyErrorMessage(error) || error?.message || `Failed to send ${signal} signal`,
+      );
+    }
   };
 
-  const getTriggerConfig = (trigger: AgentRun['triggeredBy']) => {
-    const configs = {
-      manual: { icon: User, label: 'Manual', color: 'text-purple-500', bg: 'bg-purple-500/10' },
-      schedule: { icon: Clock, label: 'Schedule', color: 'text-purple-500', bg: 'bg-purple-500/10' },
-      webhook: { icon: Webhook, label: 'Webhook', color: 'text-green', bg: 'bg-green/10' },
-      event: { icon: Zap, label: 'Event', color: 'text-yellow', bg: 'bg-yellow/10' },
-      api: { icon: Play, label: 'API', color: 'text-grey-600', bg: 'bg-grey-100' },
-    };
-    return configs[trigger] || configs.manual;
+  const handleSaveConfig = async () => {
+    if (!productId || !user?._id || !currentWorkspaceId || !agentTag) {
+      toast.error('Missing product context to update this agent');
+      return;
+    }
+    if (!editName.trim() || !editModelId.trim() || !editSystemPrompt.trim()) {
+      toast.error('Name, Model ID, and System Prompt are required');
+      return;
+    }
+
+    setIsSavingConfig(true);
+    try {
+      await productServices.updateProductAgent({
+        product_id: productId,
+        workspace_id: currentWorkspaceId,
+        user_id: user._id,
+        public_key: user.public_key || '',
+        agent: {
+          tag: agentTag,
+          name: editName.trim(),
+          description: editDescription.trim() || undefined,
+          model: {
+            provider: editProvider,
+            model: editModelId.trim(),
+            temperature: editTemperature,
+            ...(editMaxTokens.trim() ? { maxTokens: Number(editMaxTokens) } : {}),
+            ...(editApiKeyRef.trim() ? { apiKeyRef: editApiKeyRef.trim() } : {}),
+            ...(editBaseUrl.trim() ? { baseUrl: editBaseUrl.trim() } : {}),
+          },
+          systemPrompt: editSystemPrompt.trim(),
+          termination: {
+            ...(editMaxIterations.trim() ? { maxIterations: Number(editMaxIterations) } : {}),
+            ...(editTimeoutMs.trim() ? { timeout: Number(editTimeoutMs) } : {}),
+            allowManualStop: liveAgent?.termination?.allowManualStop ?? true,
+          },
+        },
+      });
+
+      await queryClient.invalidateQueries({ queryKey: ['product'] });
+      await queryClient.invalidateQueries({ queryKey: ['products'] });
+
+      const targetTabId = tabId || activeTabId;
+      if (targetTabId) {
+        updateTab(targetTabId, { title: editName.trim() });
+      }
+      toast.success('Agent configuration updated');
+    } catch (error: any) {
+      toast.error(
+        error?.response?.data?.message || error?.message || 'Failed to update agent',
+      );
+    } finally {
+      setIsSavingConfig(false);
+    }
   };
+
+  const handleDeleteAgent = async () => {
+    if (!productId || !user?._id || !currentWorkspaceId || !agentTag) return;
+    setIsDeleting(true);
+    try {
+      await productServices.deleteProductAgent({
+        product_id: productId,
+        workspace_id: currentWorkspaceId,
+        user_id: user._id,
+        public_key: user.public_key || '',
+        tag: agentTag,
+      });
+      await queryClient.invalidateQueries({ queryKey: ['product'] });
+      await queryClient.invalidateQueries({ queryKey: ['products'] });
+      toast.success(`Agent "${agentName}" deleted`);
+      setShowDeleteDialog(false);
+      const targetTabId = tabId || activeTabId;
+      if (targetTabId) closeTab(targetTabId);
+    } catch (error: any) {
+      toast.error(
+        error?.response?.data?.message || error?.message || 'Failed to delete agent',
+      );
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const navItems: Array<{ id: SidebarView; label: string; icon: any; count?: number }> = [
+    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'runs', label: 'All Runs', icon: LayoutGrid, count: runs.length },
+    { id: 'timeline', label: 'Timeline', icon: Calendar },
+    { id: 'config', label: 'Configuration', icon: Settings2 },
+  ];
+
+  const presetModels =
+    LLM_PROVIDERS.find((p) => p.value === editProvider)?.models || [];
 
   return (
-    <div className="flex-1 flex min-h-0 w-full overflow-hidden bg-background-tertiary">
-      {/* Sidebar */}
-      <div className="w-64 bg-white border-r border-grey-400 flex flex-col flex-shrink-0 min-h-0 overflow-hidden">
-        {/* Header */}
-        <div className="flex-shrink-0 p-4 border-b border-grey-400">
-          <div className="flex items-center gap-2 mb-3">
-            <Bot className="h-5 w-5 text-purple-500" />
-            <div className="flex-1 min-w-0">
-              <h2 className="font-semibold text-grey text-sm truncate">{agentName}</h2>
-              <p className="text-xs text-grey-600 truncate">{envSlug}</p>
+    <div className="h-full flex bg-grey-100 overflow-hidden">
+      {/* Left Sidebar */}
+      <aside className="w-56 shrink-0 border-r border-grey-300 bg-white flex flex-col">
+        <div className="p-4 border-b border-grey-200">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-violet-500/10 flex items-center justify-center shrink-0">
+              <Bot className="h-4 w-4 text-violet-600" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-grey truncate">{agentName}</h2>
+              <p className="text-[11px] font-mono text-grey-500 truncate">{agentTag}</p>
             </div>
           </div>
 
-          {/* Search */}
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-grey-600" />
-            <Input
-              type="text"
-              placeholder="Search runs..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-9 h-9 text-sm"
-            />
-          </div>
+          {productEnvs.length > 0 && (
+            <div className="mt-3">
+              <Label className="text-[11px] text-grey-500">Environment</Label>
+              <Select value={selectedEnv} onValueChange={setSelectedEnv}>
+                <SelectTrigger className="mt-1 h-8 text-xs">
+                  <SelectValue placeholder="Select env" />
+                </SelectTrigger>
+                <SelectContent>
+                  {productEnvs.map((env) => (
+                    <SelectItem key={env.slug} value={env.slug}>
+                      {env.env_name || env.name || env.slug} ({env.slug})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
         </div>
 
-        {/* Navigation */}
-        <div className="flex-1 overflow-y-auto p-2 min-h-0">
-            {/* Overview Link */}
-            <div className="mb-4">
+        <nav className="p-2 flex-1 space-y-1">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            return (
               <button
-                onClick={() => setViewMode('overview')}
+                key={item.id}
+                type="button"
+                onClick={() => setActiveView(item.id)}
                 className={cn(
-                  'w-full flex items-center gap-2 px-3 py-2 rounded-md text-sm transition-colors',
-                  viewMode === 'overview'
-                    ? 'bg-purple-500/10 text-purple-500'
-                    : 'text-grey hover:bg-background-secondary'
+                  'w-full flex items-center justify-between px-3 py-2 rounded-md text-xs font-medium transition-colors',
+                  activeView === item.id
+                    ? 'bg-grey-200/80 text-grey'
+                    : 'text-grey-600 hover:bg-grey-100 hover:text-grey',
                 )}
               >
-                <LayoutDashboard className={cn(
-                  'h-4 w-4',
-                  viewMode === 'overview' ? 'text-purple-500' : 'text-grey-600'
-                )} />
-                <span className="flex-1 text-left font-medium">Overview</span>
+                <span className="flex items-center gap-2">
+                  <Icon className="h-3.5 w-3.5" />
+                  {item.label}
+                </span>
+                {item.count !== undefined && (
+                  <span className="text-[11px] font-mono text-grey-500">{item.count}</span>
+                )}
               </button>
-            </div>
+            );
+          })}
+        </nav>
 
-            {/* Status Filters */}
-            <div className="flex items-center justify-between px-2 py-2">
-              <div className="text-xs font-semibold text-grey-600 uppercase tracking-wide">
-                Status
-              </div>
-              <button
-                onClick={handleRefresh}
-                disabled={isRefreshing}
-                className="text-grey-600 hover:text-purple-500 transition-colors"
-                title="Refresh runs"
-              >
-                <RefreshCw className={cn('h-3.5 w-3.5', isRefreshing && 'animate-spin')} />
-              </button>
-            </div>
-
-            <div className="space-y-0.5">
-              {([
-                { value: 'all', label: 'All Runs', icon: <LayoutGrid className="h-4 w-4" />, count: DUMMY_RUNS.length },
-                { value: 'running', label: 'Running', icon: <Loader2 className="h-4 w-4" />, count: metrics.running },
-                { value: 'completed', label: 'Completed', icon: <CheckCircle2 className="h-4 w-4" />, count: metrics.completed },
-                { value: 'failed', label: 'Failed', icon: <AlertCircle className="h-4 w-4" />, count: metrics.failed },
-              ] as const).map((status) => (
-                <button
-                  key={status.value}
-                  onClick={() => {
-                    setStatusFilter(status.value);
-                    setViewMode('runs');
-                  }}
-                  className={cn(
-                    'w-full flex items-center gap-2 px-3 py-2 rounded-md text-sm transition-colors',
-                    viewMode === 'runs' && statusFilter === status.value
-                      ? 'bg-purple-500/10 text-purple-500'
-                      : 'text-grey hover:bg-background-secondary'
-                  )}
-                >
-                  <span className={cn(
-                    viewMode === 'runs' && statusFilter === status.value ? 'text-purple-500' : 'text-grey-600'
-                  )}>
-                    {status.icon}
-                  </span>
-                  <span className="flex-1 text-left">{status.label}</span>
-                  <span className={cn(
-                    'text-xs px-1.5 py-0.5 rounded',
-                    viewMode === 'runs' && statusFilter === status.value
-                      ? 'bg-purple-500/20 text-purple-500'
-                      : 'bg-background-secondary text-grey-600'
-                  )}>
-                    {status.count}
-                  </span>
-                </button>
-              ))}
-            </div>
-
-            {/* Time Range Filter */}
-            <div className="mt-4 px-2">
-              <div className="text-xs font-semibold text-grey-600 uppercase tracking-wide mb-2">
-                Time Range
-              </div>
-              <div className="space-y-0.5">
-                {[
-                  { value: '1h', label: 'Last Hour' },
-                  { value: '24h', label: 'Last 24 Hours' },
-                  { value: '7d', label: 'Last 7 Days' },
-                  { value: '30d', label: 'Last 30 Days' },
-                  { value: 'all', label: 'All Time' },
-                ].map(option => (
-                  <button
-                    key={option.value}
-                    onClick={() => setTimeRange(option.value as any)}
-                    className={cn(
-                      'w-full flex items-center gap-2 px-3 py-2 rounded-md text-sm transition-colors',
-                      timeRange === option.value
-                        ? 'bg-purple-500/10 text-purple-500'
-                        : 'text-grey hover:bg-background-secondary'
-                    )}
-                  >
-                    <Calendar className={cn(
-                      'h-4 w-4',
-                      timeRange === option.value ? 'text-purple-500' : 'text-grey-600'
-                    )} />
-                    <span className="flex-1 text-left">{option.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-        {/* New Conversation Button */}
-        <div className="flex-shrink-0 p-4 border-t border-grey-400">
+        <div className="p-3 border-t border-grey-200 space-y-2">
           <Button
-            onClick={() => setShowExecuteModal(true)}
-            className="w-full bg-purple-500 hover:bg-purple-600 text-white"
+            className="w-full"
+            size="sm"
+            onClick={() => setShowRunDialog(true)}
+            disabled={!selectedEnv}
           >
-            <MessageSquare className="h-4 w-4 mr-2" />
-            New Conversation
+            <Play className="h-3.5 w-3.5 mr-1.5" />
+            Run Agent
           </Button>
         </div>
-      </div>
+      </aside>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
-        {/* Header */}
-        <div className="flex-shrink-0 border-b border-border bg-white">
-          <div className="px-6 py-5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-lg bg-purple-500/10 flex items-center justify-center">
-                  <Bot className="h-6 w-6 text-purple-500" />
-                </div>
-                <div>
-                  <h1 className="text-xl font-semibold text-grey">{agentName}</h1>
-                  <div className="flex items-center gap-2 mt-1">
-                    <code className="text-sm text-grey-600 font-mono">{agentTag}</code>
-                    <span className={cn(
-                      'px-2 py-0.5 text-xs font-semibold rounded-full',
-                      envSlug === 'production' ? 'bg-red/10 text-red' :
-                      envSlug === 'staging' ? 'bg-yellow/10 text-yellow' :
-                      'bg-purple-500/10 text-purple-500'
-                    )}>
-                      {envSlug}
-                    </span>
-                  </div>
-                </div>
-              </div>
+      <main className="flex-1 overflow-auto p-6">
+        <div className="max-w-5xl mx-auto space-y-6">
+          {/* Top Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="text-lg font-semibold text-grey">
+                {activeView === 'overview' && 'Agent Overview'}
+                {activeView === 'runs' && 'Agent Runs'}
+                {activeView === 'timeline' && 'Activity Timeline'}
+                {activeView === 'config' && 'Agent Configuration'}
+              </h1>
+              <p className="text-xs text-grey-600">
+                Model: <span className="font-mono">{agentModelLabel}</span>
+                {selectedEnv ? (
+                  <>
+                    {' '}· Environment: <span className="font-mono">{selectedEnv}</span>
+                  </>
+                ) : null}
+              </p>
+            </div>
 
-              <div className="flex items-center gap-3">
+            {activeView !== 'config' && (
+              <div className="flex items-center gap-2">
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={handleRefresh}
-                  disabled={isRefreshing}
-                  className="border-grey-400 text-grey-600 hover:text-grey hover:bg-grey-100"
+                  onClick={() => refetchRuns()}
+                  disabled={isRefreshingRuns}
                 >
-                  <RefreshCw className={cn('h-4 w-4 mr-2', isRefreshing && 'animate-spin')} />
+                  <RefreshCw
+                    className={cn('h-3.5 w-3.5 mr-1.5', isRefreshingRuns && 'animate-spin')}
+                  />
                   Refresh
                 </Button>
                 <Button
                   size="sm"
-                  onClick={() => setShowExecuteModal(true)}
-                  className="bg-purple-500 hover:bg-purple-600 text-white"
+                  onClick={() => setShowRunDialog(true)}
+                  disabled={!selectedEnv}
                 >
-                  <MessageSquare className="h-4 w-4 mr-2" />
-                  New Conversation
+                  <Play className="h-3.5 w-3.5 mr-1.5" />
+                  Run Agent
                 </Button>
               </div>
-            </div>
+            )}
           </div>
-        </div>
 
-        {viewMode === 'overview' ? (
-            /* Overview Content */
-            <div className="flex-1 overflow-auto p-6">
-              {/* 7-Day Activity Stats - Session Dashboard Style */}
-              <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-3 mb-6">
-                {/* Total Conversations (7 days) */}
-                <ResourceMetricCard
-                  label={<>Conversations (7 days)</>}
-                  value={<>{metrics.weeklyStats.conversations.toLocaleString()}</>}
-                  icon={<MessageSquare className="h-4 w-4" />}
-                  valueClassName="text-2xl font-bold text-grey mb-1"
-                />
-
-                {/* Successful */}
-                <ResourceMetricCard
-                  label={<>Successful (7 days)</>}
-                  value={<>{metrics.weeklyStats.successful.toLocaleString()}</>}
-                  icon={<CheckCircle className="h-4 w-4" />}
-                  valueClassName="text-2xl font-bold text-green mb-1"
-                />
-
-                {/* Failed */}
-                <ResourceMetricCard
-                  label={<>Failed (7 days)</>}
-                  value={<>{metrics.weeklyStats.failed.toLocaleString()}</>}
-                  icon={<XCircle className="h-4 w-4" />}
-                  valueClassName="text-2xl font-bold text-red mb-1"
-                />
-
-                {/* Total Tokens */}
-                <ResourceMetricCard
-                  label={<>Tokens (7 days)</>}
-                  value={<>{formatTokens(metrics.weeklyStats.totalTokens7d)}</>}
-                  icon={<Zap className="h-4 w-4" />}
-                  valueClassName="text-2xl font-bold text-grey mb-1"
-                />
-
-                {/* Total Cost */}
-                <ResourceMetricCard
-                  label={<>Cost (7 days)</>}
-                  value={<>${metrics.weeklyStats.totalCost7d.toFixed(2)}</>}
-                  icon={<DollarSign className="h-4 w-4" />}
-                  valueClassName="text-2xl font-bold text-grey mb-1"
-                />
-
-                {/* Tool Calls */}
-                <ResourceMetricCard
-                  label={<>Tool Calls (7 days)</>}
-                  value={<>{metrics.weeklyStats.toolCalls7d.toLocaleString()}</>}
-                  icon={<Wrench className="h-4 w-4" />}
-                  valueClassName="text-2xl font-bold text-grey mb-1"
-                />
-              </div>
-
-              <ActivityTimelinePanel
-                title="Activity timeline"
-                kind="agent"
-                productTag={agent?.productTag}
-                componentTag={agent?.tag}
-                env={agent?.env?.slug}
-                countLabel="conversations"
-                enabled={!!agent?.tag}
-                className="mb-6"
-              />
-
-              {/* Current Session Metrics Dashboard */}
-              <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-6 mb-6">
-                {/* Total Runs */}
-                <ResourceMetricCard
-                  label={<>Total Runs</>}
-                  value={<>{metrics.total}</>}
-                  icon={<MessageSquare className="h-4 w-4" />}
-                  valueClassName="text-2xl font-bold text-grey"
-                >
-                  <div className="mt-2 h-8">
-                    <Sparkline data={metrics.sparklineData} color="#A855F7" />
+          {/* OVERVIEW */}
+          {activeView === 'overview' && (
+            <>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="bg-white rounded-lg border border-grey-300 p-4">
+                  <div className="flex items-center justify-between text-xs text-grey-600">
+                    <span>Total Runs</span>
+                    <Zap className="h-3.5 w-3.5 text-grey-400" />
                   </div>
-                </ResourceMetricCard>
-
-                {/* Success Rate */}
-                <ResourceMetricCard
-                  label={<>Success Rate</>}
-                  value={<>
-                    {metrics.successRate.toFixed(1)}%
-                  </>}
-                  icon={<CheckCircle className="h-4 w-4" />}
-                  valueClassName={cn(
-                    'text-2xl font-bold',
-                    metrics.successRate >= 95 ? 'text-green' :
-                    metrics.successRate >= 80 ? 'text-yellow' :
-                    'text-red'
-                  )}
-                >
-                  <p className="text-xs text-grey-600 mt-2">{metrics.completed} succeeded</p>
-                </ResourceMetricCard>
-
-                {/* Active */}
-                <ResourceMetricCard
-                  label={<>Active</>}
-                  value={<>{metrics.running}</>}
-                  icon={<Loader2 className="h-4 w-4" />}
-                  valueClassName="text-2xl font-bold text-purple-500"
-                >
-                  <p className="text-xs text-grey-600 mt-2">currently running</p>
-                </ResourceMetricCard>
-
-                {/* Errors */}
-                <ResourceMetricCard
-                  label={<>Errors</>}
-                  value={<>{metrics.failed}</>}
-                  icon={<AlertCircle className="h-4 w-4" />}
-                  valueClassName="text-2xl font-bold text-red"
-                >
-                  <div className="mt-2 h-8">
-                    <Sparkline data={metrics.errorSparkline} color="#DC3444" />
-                  </div>
-                </ResourceMetricCard>
-
-                {/* Tokens */}
-                <ResourceMetricCard
-                  label={<>Total Tokens</>}
-                  value={<>{formatTokens(metrics.totalTokens)}</>}
-                  icon={<Zap className="h-4 w-4" />}
-                  valueClassName="text-2xl font-bold text-grey"
-                >
-                  <p className="text-xs text-grey-600 mt-2">{metrics.totalToolCalls} tool calls</p>
-                </ResourceMetricCard>
-
-                {/* Cost */}
-                <ResourceMetricCard
-                  label={<>Total Cost</>}
-                  value={<>${metrics.totalCost.toFixed(2)}</>}
-                  icon={<DollarSign className="h-4 w-4" />}
-                  valueClassName="text-2xl font-bold text-grey"
-                >
-                  <p className="text-xs text-grey-600 mt-2">avg: {formatDuration(metrics.avgDuration)}</p>
-                </ResourceMetricCard>
-              </div>
-
-              {/* Breakdown Charts */}
-              <div className="grid grid-cols-2 gap-4 mb-6">
-                {/* By Trigger */}
-                <div className="bg-white rounded-lg p-5 border border-border shadow-sm">
-                  <h3 className="text-sm font-semibold text-grey mb-4">Runs by Trigger</h3>
-                  <div className="space-y-3">
-                    {[
-                      { label: 'Manual', count: DUMMY_RUNS.filter(r => r.triggeredBy === 'manual').length, color: 'bg-purple-500' },
-                      { label: 'API', count: DUMMY_RUNS.filter(r => r.triggeredBy === 'api').length, color: 'bg-grey-500' },
-                      { label: 'Webhook', count: DUMMY_RUNS.filter(r => r.triggeredBy === 'webhook').length, color: 'bg-green' },
-                      { label: 'Schedule', count: DUMMY_RUNS.filter(r => r.triggeredBy === 'schedule').length, color: 'bg-blue' },
-                      { label: 'Event', count: DUMMY_RUNS.filter(r => r.triggeredBy === 'event').length, color: 'bg-yellow' },
-                    ].map((item) => (
-                      <div key={item.label} className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <div className={cn('w-3 h-3 rounded-full', item.color)} />
-                          <span className="text-sm text-grey">{item.label}</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-medium text-grey">{item.count} runs</span>
-                          <div className="w-24 h-2 bg-grey-100 rounded-full overflow-hidden">
-                            <div
-                              className={cn('h-full rounded-full', item.color)}
-                              style={{ width: `${(item.count / metrics.total) * 100}%` }}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                  <p className="text-2xl font-semibold text-grey mt-2">{metrics.total}</p>
+                  <p className="text-[11px] text-grey-500 mt-1">
+                    {metrics.running} active · {metrics.failed} failed
+                  </p>
                 </div>
 
-                {/* By Model */}
-                <div className="bg-white rounded-lg p-5 border border-border shadow-sm">
-                  <h3 className="text-sm font-semibold text-grey mb-4">Runs by Model</h3>
-                  <div className="space-y-3">
-                    {[
-                      { label: 'Claude 3.5 Sonnet', count: DUMMY_RUNS.filter(r => r.model === 'claude-3-5-sonnet').length, color: 'bg-purple-500' },
-                      { label: 'Claude 3 Opus', count: DUMMY_RUNS.filter(r => r.model === 'claude-3-opus').length, color: 'bg-purple-700' },
-                      { label: 'GPT-4 Turbo', count: DUMMY_RUNS.filter(r => r.model === 'gpt-4-turbo').length, color: 'bg-green' },
-                      { label: 'GPT-4o', count: DUMMY_RUNS.filter(r => r.model === 'gpt-4o').length, color: 'bg-green-700' },
-                    ].map((item) => (
-                      <div key={item.label} className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <div className={cn('w-3 h-3 rounded-full', item.color)} />
-                          <span className="text-sm text-grey">{item.label}</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-medium text-grey">{item.count} runs</span>
-                          <div className="w-24 h-2 bg-grey-100 rounded-full overflow-hidden">
-                            <div
-                              className={cn('h-full rounded-full', item.color)}
-                              style={{ width: `${(item.count / metrics.total) * 100}%` }}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    ))}
+                <div className="bg-white rounded-lg border border-grey-300 p-4">
+                  <div className="flex items-center justify-between text-xs text-grey-600">
+                    <span>Success Rate</span>
+                    <CheckCircle2 className="h-3.5 w-3.5 text-grey-400" />
                   </div>
+                  <p className="text-2xl font-semibold text-grey mt-2">
+                    {metrics.successRate != null ? `${metrics.successRate}%` : '—'}
+                  </p>
+                  <p className="text-[11px] text-grey-500 mt-1">
+                    {metrics.completed} completed
+                  </p>
+                </div>
+
+                <div className="bg-white rounded-lg border border-grey-300 p-4">
+                  <div className="flex items-center justify-between text-xs text-grey-600">
+                    <span>Avg Duration</span>
+                    <Timer className="h-3.5 w-3.5 text-grey-400" />
+                  </div>
+                  <p className="text-2xl font-semibold text-grey mt-2">
+                    {formatDuration(metrics.avgDuration)}
+                  </p>
+                  <p className="text-[11px] text-grey-500 mt-1">Across completed runs</p>
+                </div>
+
+                <div className="bg-white rounded-lg border border-grey-300 p-4">
+                  <div className="flex items-center justify-between text-xs text-grey-600">
+                    <span>Total Tokens</span>
+                    <Bot className="h-3.5 w-3.5 text-grey-400" />
+                  </div>
+                  <p className="text-2xl font-semibold text-grey mt-2">
+                    {metrics.totalTokens > 0 ? metrics.totalTokens.toLocaleString() : '—'}
+                  </p>
+                  <p className="text-[11px] text-grey-500 mt-1">Prompt + completion</p>
                 </div>
               </div>
 
               {/* Recent Runs */}
-              <div className="bg-white rounded-xl border border-grey-400 shadow-sm">
-                <div className="px-5 py-4 border-b border-border flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-grey">Recent Conversations</h3>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setStatusFilter('all');
-                      setViewMode('runs');
-                    }}
-                    className="text-purple-500 hover:text-purple-600 text-xs"
-                  >
-                    View All Runs
-                    <ChevronRight className="h-3 w-3 ml-1" />
-                  </Button>
+              <div className="bg-white rounded-lg border border-grey-300 overflow-hidden">
+                <div className="px-4 py-3 border-b border-grey-200 flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-grey">Recent Runs</h3>
+                  {runs.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveView('runs')}
+                      className="text-xs text-blue-600 hover:underline"
+                    >
+                      View all
+                    </button>
+                  )}
                 </div>
-                <div className="divide-y divide-border">
-                  {DUMMY_RUNS.slice(0, 5).map((run) => {
-                    const statusConfig = getStatusConfig(run.status);
-                    return (
+
+                {isLoadingRuns && runs.length === 0 ? (
+                  <div className="p-8 flex items-center justify-center text-xs text-grey-600">
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    Loading runs...
+                  </div>
+                ) : runs.length === 0 ? (
+                  <div className="p-10 text-center space-y-3">
+                    <Bot className="h-8 w-8 text-grey-400 mx-auto" />
+                    <div>
+                      <p className="text-sm font-medium text-grey">No runs recorded yet</p>
+                      <p className="text-xs text-grey-600 mt-1">
+                        Run this agent now to inspect its real response, messages, and token usage.
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      onClick={() => setShowRunDialog(true)}
+                      disabled={!selectedEnv}
+                    >
+                      <Play className="h-3.5 w-3.5 mr-1.5" />
+                      Run Agent
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-grey-200">
+                    {runs.slice(0, 8).map((run) => (
                       <div
                         key={run.id}
-                        className="px-5 py-3 flex items-center justify-between hover:bg-background-secondary transition-colors cursor-pointer"
-                        onClick={() => handleOpenRun(run)}
+                        onClick={() => openRunDetail(run)}
+                        className="px-4 py-3 flex items-center justify-between gap-4 hover:bg-grey-50 cursor-pointer"
                       >
-                        <div className="flex items-center gap-3">
-                          <div className={cn('w-2 h-2 rounded-full', statusConfig.dotColor)} />
-                          <div>
-                            <p className="text-sm font-medium text-grey">#{run.runNumber}</p>
-                            <p className="text-xs text-grey-600 truncate max-w-[300px]">{run.input}</p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-4">
-                          <span className="text-xs text-grey-600">{formatTokens(run.tokens.total)} tokens</span>
-                          <span className="text-xs text-grey-600">{formatTime(run.startedAt)}</span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          ) : (
-            /* Runs List View */
-            <>
-              {/* Toolbar */}
-              <div className="flex-shrink-0 px-6 py-3 bg-white border-b border-border">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm text-grey-600">
-                      Showing <span className="font-medium text-grey">{filteredRuns.length}</span> runs
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="flex items-center gap-1 bg-background-secondary rounded-lg p-1 border border-border">
-                      <button
-                        onClick={() => setListViewMode('list')}
-                        className={cn(
-                          'p-1.5 rounded transition-colors',
-                          listViewMode === 'list' ? 'bg-white text-grey shadow-sm' : 'text-grey-600 hover:text-grey'
-                        )}
-                      >
-                        <LayoutGrid className="h-4 w-4" />
-                      </button>
-                      <button
-                        onClick={() => setListViewMode('timeline')}
-                        className={cn(
-                          'p-1.5 rounded transition-colors',
-                          listViewMode === 'timeline' ? 'bg-white text-grey shadow-sm' : 'text-grey-600 hover:text-grey'
-                        )}
-                      >
-                        <BarChart3 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Table */}
-              <div className="flex-1 overflow-auto p-4">
-                <div className="bg-white rounded-xl border border-grey-400 h-full overflow-auto">
-              {/* Table header */}
-              <div className="sticky top-0 z-10 bg-background-secondary border-b border-border">
-                <div className="grid grid-cols-[1fr,120px,140px,120px,100px,100px,80px,40px] gap-4 px-6 py-3 text-xs font-medium text-grey-600 uppercase tracking-wider">
-                  <div>Run</div>
-                  <div>Status</div>
-                  <div>Trigger</div>
-                  <div>Started</div>
-                  <div>Duration</div>
-                  <div>Tokens</div>
-                  <div>Cost</div>
-                  <div></div>
-                </div>
-              </div>
-
-              {/* Table body */}
-              <div className="divide-y divide-border">
-                {filteredRuns.map((run) => {
-                  const statusConfig = getStatusConfig(run.status);
-                  const StatusIcon = statusConfig.icon;
-                  const triggerConfig = getTriggerConfig(run.triggeredBy);
-
-                  return (
-                    <div
-                      key={run.id}
-                      className={cn(
-                        'grid grid-cols-[1fr,120px,140px,120px,100px,100px,80px,40px] gap-4 px-6 py-4 items-center cursor-pointer transition-colors',
-                        'hover:bg-background-secondary',
-                        run.status === 'running' && 'bg-purple-500/5',
-                        run.status === 'failed' && 'bg-red/5',
-                      )}
-                      onClick={() => handleOpenRun(run)}
-                    >
-                      {/* Run info */}
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className={cn('w-2 h-2 rounded-full flex-shrink-0', statusConfig.dotColor)} />
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
-                            <span className="font-semibold text-grey">#{run.runNumber}</span>
-                            {run.tags && run.tags.includes('priority') && (
-                              <span className="px-1.5 py-0.5 text-[10px] font-bold bg-yellow/10 text-yellow rounded">
-                                PRIORITY
-                              </span>
-                            )}
+                            <span className="text-xs font-mono font-medium text-grey">
+                              #{run.runNumber}
+                            </span>
+                            {getStatusBadge(run.status)}
+                            <span className="text-xs text-grey-500">
+                              {formatRelativeTime(run.startedAt)}
+                            </span>
                           </div>
-                          <p className="text-xs text-grey-600 truncate max-w-[300px]">{run.input}</p>
+                          <p className="text-xs text-grey-700 truncate mt-1">{run.input}</p>
                         </div>
-                      </div>
-
-                      {/* Status */}
-                      <div>
-                        <div className={cn(
-                          'inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium',
-                          statusConfig.bg,
-                          statusConfig.border,
-                          'border'
-                        )}>
-                          <StatusIcon className={cn('h-3 w-3', statusConfig.color, statusConfig.animate && 'animate-spin')} />
-                          <span className={statusConfig.color}>{statusConfig.label}</span>
-                        </div>
-                      </div>
-
-                      {/* Trigger */}
-                      <div className="flex items-center gap-2">
-                        <triggerConfig.icon className={cn('h-4 w-4', triggerConfig.color)} />
-                        <div className="min-w-0">
-                          <p className="text-sm text-grey">{triggerConfig.label}</p>
-                          {run.triggeredByUser && run.triggeredByUser !== 'system' && (
-                            <p className="text-xs text-grey-600 truncate">{run.triggeredByUser}</p>
+                        <div className="flex items-center gap-4 text-xs text-grey-600 shrink-0">
+                          <span className="font-mono">{formatDuration(run.duration)}</span>
+                          {run.tokens.total > 0 && (
+                            <span className="font-mono">{run.tokens.total} tok</span>
                           )}
+                          <ChevronRight className="h-4 w-4 text-grey-400" />
                         </div>
                       </div>
-
-                      {/* Started */}
-                      <div className="text-sm text-grey-600">
-                        {formatTime(run.startedAt)}
-                      </div>
-
-                      {/* Duration */}
-                      <div className="text-sm font-mono text-grey-600">
-                        {run.status === 'running' ? (
-                          <span className="text-purple-500">{formatDuration(Date.now() - new Date(run.startedAt).getTime())}</span>
-                        ) : (
-                          formatDuration(run.duration)
-                        )}
-                      </div>
-
-                      {/* Tokens */}
-                      <div className="text-sm text-grey-600">
-                        <div className="flex items-center gap-1">
-                          <Zap className="h-3 w-3" />
-                          {formatTokens(run.tokens.total)}
-                        </div>
-                        <div className="flex items-center gap-1 text-xs text-grey-600">
-                          <Wrench className="h-3 w-3" />
-                          {run.toolCalls} tools
-                        </div>
-                      </div>
-
-                      {/* Cost */}
-                      <div className="text-sm font-mono text-grey-600">
-                        {formatCost(run.cost)}
-                      </div>
-
-                      {/* Arrow */}
-                      <div className="flex justify-end">
-                        <ChevronRight className="h-4 w-4 text-grey-600" />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {filteredRuns.length === 0 && (
-                <div className="flex flex-col items-center justify-center py-16 text-center">
-                  <div className="w-12 h-12 rounded-lg bg-border flex items-center justify-center mb-4">
-                    <Search className="h-6 w-6 text-grey-600" />
+                    ))}
                   </div>
-                  <p className="text-grey font-medium">No runs found</p>
-                  <p className="text-grey-600 text-sm mt-1">Try adjusting your filters</p>
-                </div>
-              )}
-                </div>
+                )}
               </div>
             </>
           )}
-        </div>
 
-      {/* Execute Modal */}
-      <Dialog open={showExecuteModal} onOpenChange={setShowExecuteModal}>
-        <DialogContent className="max-w-lg bg-white border-grey-400">
+          {/* ALL RUNS */}
+          {activeView === 'runs' && (
+            <div className="bg-white rounded-lg border border-grey-300 overflow-hidden">
+              <div className="p-3 border-b border-grey-200 flex flex-wrap items-center gap-3">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="h-3.5 w-3.5 text-grey-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Input
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Filter by execution ID, input, or output..."
+                    className="pl-8 h-8 text-xs"
+                  />
+                </div>
+                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                  <SelectTrigger className="w-36 h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All statuses</SelectItem>
+                    <SelectItem value="completed">Completed</SelectItem>
+                    <SelectItem value="running">Running</SelectItem>
+                    <SelectItem value="failed">Failed</SelectItem>
+                    <SelectItem value="cancelled">Cancelled</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {filteredRuns.length === 0 ? (
+                <div className="p-10 text-center text-xs text-grey-600">
+                  No matching agent runs found.
+                </div>
+              ) : (
+                <div className="divide-y divide-grey-200">
+                  {filteredRuns.map((run) => (
+                    <div
+                      key={run.id}
+                      onClick={() => openRunDetail(run)}
+                      className="px-4 py-3 flex items-center justify-between gap-4 hover:bg-grey-50 cursor-pointer"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-mono font-medium text-grey">
+                            #{run.runNumber}
+                          </span>
+                          {getStatusBadge(run.status)}
+                          <span className="text-[11px] font-mono text-grey-500 truncate">
+                            {run.id}
+                          </span>
+                        </div>
+                        <p className="text-xs text-grey-700 truncate mt-1">{run.input}</p>
+                        {run.error && (
+                          <p className="text-xs text-red truncate mt-0.5 flex items-center gap-1">
+                            <AlertCircle className="h-3 w-3 shrink-0" />
+                            {run.error}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-3 shrink-0">
+                        {run.status === 'running' && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-xs"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleSignalRun(run.id, 'cancel');
+                            }}
+                          >
+                            <StopCircle className="h-3 w-3 mr-1" />
+                            Cancel
+                          </Button>
+                        )}
+                        <span className="text-xs font-mono text-grey-600">
+                          {formatDuration(run.duration)}
+                        </span>
+                        <span className="text-xs text-grey-500">
+                          {formatRelativeTime(run.startedAt)}
+                        </span>
+                        <ChevronRight className="h-4 w-4 text-grey-400" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TIMELINE */}
+          {activeView === 'timeline' && (
+            <ActivityTimelinePanel
+              title="Agent activity timeline"
+              kind="feature"
+              productTag={productTag}
+              componentTag={agentTag}
+              countLabel="runs"
+              enabled={Boolean(productTag && agentTag)}
+            />
+          )}
+
+          {/* CONFIGURATION */}
+          {activeView === 'config' && (
+            <div className="space-y-4">
+              <div className="bg-white rounded-lg border border-grey-300 p-6 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-semibold text-grey">General & Model</h2>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      onClick={handleSaveConfig}
+                      disabled={isSavingConfig || !productId}
+                    >
+                      {isSavingConfig ? (
+                        <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                      ) : (
+                        <Save className="h-3.5 w-3.5 mr-1.5" />
+                      )}
+                      Save Changes
+                    </Button>
+                    {productId && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="text-red border-red/30 hover:bg-red/5"
+                        onClick={() => setShowDeleteDialog(true)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <Label className="text-xs">Name</Label>
+                    <Input
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      className="mt-1"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs">Tag</Label>
+                    <Input value={agentTag} disabled className="mt-1 font-mono bg-grey-100" />
+                  </div>
+                </div>
+
+                <div>
+                  <Label className="text-xs">Description</Label>
+                  <Textarea
+                    value={editDescription}
+                    onChange={(e) => setEditDescription(e.target.value)}
+                    rows={2}
+                    className="mt-1"
+                  />
+                </div>
+
+                {productModels.length > 0 && (
+                  <div>
+                    <Label className="text-xs">Load from Product Model</Label>
+                    <Select
+                      onValueChange={(tag) => {
+                        const found = productModels.find((m) => m.tag === tag);
+                        if (found) {
+                          setEditProvider((found.provider || 'anthropic') as LLMProvider);
+                          setEditModelId(found.model || '');
+                          if (typeof found.temperature === 'number') {
+                            setEditTemperature(found.temperature);
+                          }
+                          setEditMaxTokens(
+                            found.maxTokens != null ? String(found.maxTokens) : '',
+                          );
+                        }
+                      }}
+                    >
+                      <SelectTrigger className="mt-1">
+                        <SelectValue placeholder="Apply a saved product model..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {productModels.map((m) => (
+                          <SelectItem key={m.tag} value={m.tag}>
+                            {m.name} ({m.provider} / {m.model})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <Label className="text-xs">Provider</Label>
+                    <Select
+                      value={editProvider}
+                      onValueChange={(v) => setEditProvider(v as LLMProvider)}
+                    >
+                      <SelectTrigger className="mt-1">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {LLM_PROVIDERS.map((p) => (
+                          <SelectItem key={p.value} value={p.value}>
+                            {p.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label className="text-xs">Model ID</Label>
+                    <Input
+                      value={editModelId}
+                      onChange={(e) => setEditModelId(e.target.value)}
+                      list="edit-agent-model-presets"
+                      className="mt-1 font-mono text-xs"
+                    />
+                    <datalist id="edit-agent-model-presets">
+                      {presetModels.map((m) => (
+                        <option key={m} value={m} />
+                      ))}
+                    </datalist>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <Label className="text-xs">Temperature</Label>
+                    <span className="text-xs font-mono text-grey-600">
+                      {editTemperature.toFixed(2)}
+                    </span>
+                  </div>
+                  <Slider
+                    value={[editTemperature]}
+                    min={0}
+                    max={2}
+                    step={0.05}
+                    onValueChange={([v]) => setEditTemperature(v)}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <Label className="text-xs">Max Tokens</Label>
+                    <Input
+                      type="number"
+                      value={editMaxTokens}
+                      onChange={(e) => setEditMaxTokens(e.target.value)}
+                      className="mt-1"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs">API Key Ref</Label>
+                    <Input
+                      value={editApiKeyRef}
+                      onChange={(e) => setEditApiKeyRef(e.target.value)}
+                      placeholder="$Secret{...}"
+                      className="mt-1 font-mono text-xs"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs">Base URL</Label>
+                    <Input
+                      value={editBaseUrl}
+                      onChange={(e) => setEditBaseUrl(e.target.value)}
+                      placeholder="https://..."
+                      className="mt-1 font-mono text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <Label className="text-xs">System Prompt</Label>
+                  <Textarea
+                    value={editSystemPrompt}
+                    onChange={(e) => setEditSystemPrompt(e.target.value)}
+                    rows={6}
+                    className="mt-1 font-mono text-xs"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <Label className="text-xs">Max Iterations</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      value={editMaxIterations}
+                      onChange={(e) => setEditMaxIterations(e.target.value)}
+                      className="mt-1"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs">Timeout (ms)</Label>
+                    <Input
+                      type="number"
+                      min={1000}
+                      step={1000}
+                      value={editTimeoutMs}
+                      onChange={(e) => setEditTimeoutMs(e.target.value)}
+                      className="mt-1"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </main>
+
+      {/* Run Agent Dialog */}
+      <Dialog open={showRunDialog} onOpenChange={setShowRunDialog}>
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle className="text-grey flex items-center gap-2">
-              <Bot className="h-5 w-5 text-purple-500" />
-              New Conversation
-            </DialogTitle>
-            <DialogDescription className="text-grey-600">
-              Start a conversation with <span className="font-medium text-grey">{agentName}</span>
+            <DialogTitle>Run {agentName}</DialogTitle>
+            <DialogDescription>
+              Execute <span className="font-mono">{agentTag}</span> in{' '}
+              <span className="font-mono">{selectedEnv || 'selected env'}</span>.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-2">
             <div>
-              <Label className="text-sm font-semibold text-grey">Your Message</Label>
+              <Label className="text-xs">Execution Mode</Label>
+              <div className="grid grid-cols-2 gap-2 mt-1.5">
+                <button
+                  type="button"
+                  onClick={() => setRunMode('sync')}
+                  className={cn(
+                    'px-3 py-2 rounded-md border text-xs font-medium text-left transition-colors',
+                    runMode === 'sync'
+                      ? 'border-grey bg-grey text-white'
+                      : 'border-grey-300 bg-white text-grey-700 hover:bg-grey-50',
+                  )}
+                >
+                  <div>Run Now (Sync)</div>
+                  <div className="text-[11px] opacity-75">Wait for full response</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRunMode('dispatch')}
+                  className={cn(
+                    'px-3 py-2 rounded-md border text-xs font-medium text-left transition-colors',
+                    runMode === 'dispatch'
+                      ? 'border-grey bg-grey text-white'
+                      : 'border-grey-300 bg-white text-grey-700 hover:bg-grey-50',
+                  )}
+                >
+                  <div>Dispatch Async</div>
+                  <div className="text-[11px] opacity-75">Queue as background job</div>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <Label htmlFor="agent-run-input" className="text-xs">
+                Prompt / Input <span className="text-red">*</span>
+              </Label>
               <Textarea
-                value={executeInput}
-                onChange={(e) => setExecuteInput(e.target.value)}
-                placeholder="What would you like the agent to help you with?"
-                className="h-32 mt-2 bg-grey-100 border-grey-400 text-grey placeholder:text-grey-600"
+                id="agent-run-input"
+                value={runInput}
+                onChange={(e) => setRunInput(e.target.value)}
+                placeholder="Ask the agent to perform a task..."
+                rows={4}
+                className="mt-1.5 text-sm"
+              />
+            </div>
+
+            <div>
+              <Label htmlFor="agent-run-context" className="text-xs">
+                Context JSON (optional)
+              </Label>
+              <Textarea
+                id="agent-run-context"
+                value={runContextJson}
+                onChange={(e) => setRunContextJson(e.target.value)}
+                placeholder='{"userId": "123"}'
+                rows={2}
+                className="mt-1.5 font-mono text-xs"
               />
             </div>
           </div>
 
           <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setShowExecuteModal(false)}
-              className="border-grey-400 text-grey-600 hover:text-grey hover:bg-grey-100"
-            >
+            <Button variant="outline" onClick={() => setShowRunDialog(false)}>
               Cancel
             </Button>
             <Button
-              onClick={handleExecuteAgent}
-              disabled={isExecuting}
-              className="bg-purple-500 hover:bg-purple-600 text-white"
+              onClick={handleRunAgent}
+              disabled={isExecuting || !runInput.trim()}
             >
               {isExecuting ? (
                 <>
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  Starting...
+                  {runMode === 'sync' ? 'Running...' : 'Dispatching...'}
                 </>
               ) : (
                 <>
-                  <MessageSquare className="h-4 w-4 mr-2" />
-                  Start Conversation
+                  <Send className="h-4 w-4 mr-2" />
+                  {runMode === 'sync' ? 'Run Agent' : 'Dispatch'}
                 </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Confirmation */}
+      <Dialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete Agent</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to delete <span className="font-mono font-medium">{agentTag}</span>?
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowDeleteDialog(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={handleDeleteAgent}
+              disabled={isDeleting}
+            >
+              {isDeleting ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  Deleting...
+                </>
+              ) : (
+                'Delete Agent'
               )}
             </Button>
           </DialogFooter>

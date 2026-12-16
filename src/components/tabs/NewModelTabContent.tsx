@@ -1,11 +1,14 @@
-import { useState } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   Brain,
-  Plus,
   Info,
   Loader2,
   Save,
+  Eye,
+  EyeOff,
+  Check,
 } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -27,145 +30,205 @@ import {
 import { cn } from '@/lib/utils';
 import toast from 'react-hot-toast';
 import { useWorkbenchStore } from '@/stores/workbench-store';
+import { useAuth } from '@/store/useAuth';
+import { useSDKProxy } from '@/services/sdkProxy';
+import { extractSdkProxyErrorMessage } from '@/utils/sdkProxyError';
 
-interface NewModelTabContentProps {
-  productId?: string;
-  productTag?: string;
-  productEnvs?: Array<{ slug: string; active?: boolean }>;
-  onSave?: (data: any) => void;
-}
+export type LLMProvider = 'anthropic' | 'openai' | 'google' | 'cohere' | 'custom';
 
-type LLMProvider = 'anthropic' | 'openai' | 'google' | 'cohere' | 'custom';
-
-interface ModelEnvConfig {
-  slug: string;
-  apiKey: string;
-  baseUrl?: string;
-  active: boolean;
-}
-
-const LLM_PROVIDERS: { value: LLMProvider; label: string; models: string[] }[] = [
+export const LLM_PROVIDERS: { value: LLMProvider; label: string; models: string[] }[] = [
   {
     value: 'anthropic',
     label: 'Anthropic',
     models: [
       'claude-opus-4-20250514',
       'claude-sonnet-4-20250514',
+      'claude-3-7-sonnet-20250219',
       'claude-3-5-sonnet-20241022',
-      'claude-3-opus-20240229',
-      'claude-3-sonnet-20240229',
-      'claude-3-haiku-20240307',
+      'claude-3-5-haiku-20241022',
     ],
   },
   {
     value: 'openai',
     label: 'OpenAI',
     models: [
+      'gpt-4.1',
+      'gpt-4.1-mini',
+      'gpt-4o',
+      'gpt-4o-mini',
+      'o3-mini',
       'gpt-4-turbo',
-      'gpt-4-turbo-preview',
-      'gpt-4',
-      'gpt-4-32k',
-      'gpt-3.5-turbo',
-      'gpt-3.5-turbo-16k',
     ],
   },
   {
     value: 'google',
     label: 'Google',
     models: [
+      'gemini-2.5-pro',
+      'gemini-2.5-flash',
       'gemini-2.0-flash',
       'gemini-1.5-pro',
       'gemini-1.5-flash',
-      'gemini-pro',
     ],
   },
   {
     value: 'cohere',
     label: 'Cohere',
     models: [
+      'command-a-03-2025',
       'command-r-plus',
       'command-r',
-      'command',
-      'command-light',
     ],
   },
   {
     value: 'custom',
-    label: 'Custom',
+    label: 'Custom (OpenAI-compatible)',
     models: [],
   },
 ];
 
+interface ModelEnvConfig {
+  slug: string;
+  envName: string;
+  enabled: boolean;
+  apiKey: string;
+  baseUrl: string;
+  dailyBudgetUsd: string;
+  active: boolean;
+}
+
+interface NewModelTabContentProps {
+  tabId?: string;
+  data?: {
+    productId?: string;
+    productTag?: string;
+    productName?: string;
+    productEnvs?: Array<{ slug: string; env_name?: string; name?: string; active?: boolean }>;
+  };
+  productId?: string;
+  productTag?: string;
+  productEnvs?: Array<{ slug: string; env_name?: string; name?: string; active?: boolean }>;
+  onSave?: (data: any) => void;
+}
+
+const CUSTOM_MODEL_OPTION = '__custom__';
+
 export default function NewModelTabContent({
-  productId,
-  productTag,
-  productEnvs = [],
+  tabId,
+  data,
+  productId: propProductId,
+  productTag: propProductTag,
+  productEnvs: propProductEnvs,
   onSave,
 }: NewModelTabContentProps) {
   const { updateTab, activeTabId } = useWorkbenchStore();
+  const { user, currentWorkspaceId } = useAuth();
+  const queryClient = useQueryClient();
 
-  // Form state
+  const resolvedProductId = data?.productId || propProductId || '';
+  const resolvedProductTag = data?.productTag || propProductTag || '';
+  const resolvedProductName = data?.productName || '';
+  const resolvedProductEnvs = useMemo(
+    () => data?.productEnvs || propProductEnvs || [],
+    [data?.productEnvs, propProductEnvs],
+  );
+
+  const sdkProxy = useSDKProxy(
+    resolvedProductTag && user?._id
+      ? {
+          workspace_id: currentWorkspaceId || '',
+          user_id: user._id || '',
+          token: user.auth_token || '',
+          public_key: user.public_key || '',
+        }
+      : null,
+  );
+
   const [name, setName] = useState('');
   const [tag, setTag] = useState('');
+  const [tagTouched, setTagTouched] = useState(false);
   const [description, setDescription] = useState('');
   const [provider, setProvider] = useState<LLMProvider>('anthropic');
   const [model, setModel] = useState('claude-sonnet-4-20250514');
   const [customModel, setCustomModel] = useState('');
+  const [useCustomModelId, setUseCustomModelId] = useState(false);
   const [temperature, setTemperature] = useState(0.7);
-  const [maxTokens, setMaxTokens] = useState<number | undefined>(undefined);
-  const [topP, setTopP] = useState<number | undefined>(undefined);
-  const [timeout, setTimeout] = useState<number | undefined>(undefined);
-  const [envConfigs, setEnvConfigs] = useState<ModelEnvConfig[]>(
-    productEnvs.map((env) => ({
-      slug: env.slug,
-      apiKey: '',
-      baseUrl: '',
-      active: env.active ?? true,
-    }))
-  );
-
+  const [maxTokens, setMaxTokens] = useState<string>('');
+  const [topP, setTopP] = useState<string>('');
+  const [timeout, setTimeout] = useState<string>('');
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showKeys, setShowKeys] = useState<Record<string, boolean>>({});
   const [isSaving, setIsSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [showAdvanced, setShowAdvanced] = useState(false);
 
-  // Get available models for current provider
-  const availableModels = LLM_PROVIDERS.find((p) => p.value === provider)?.models || [];
+  const [envConfigs, setEnvConfigs] = useState<ModelEnvConfig[]>(() =>
+    resolvedProductEnvs.map((env, idx) => ({
+      slug: env.slug,
+      envName: env.env_name || env.name || env.slug,
+      enabled: idx === 0,
+      apiKey: '',
+      baseUrl: '',
+      dailyBudgetUsd: '',
+      active: env.active ?? true,
+    })),
+  );
 
-  // Auto-generate tag from name
+  useEffect(() => {
+    if (resolvedProductEnvs.length > 0 && envConfigs.length === 0) {
+      setEnvConfigs(
+        resolvedProductEnvs.map((env, idx) => ({
+          slug: env.slug,
+          envName: env.env_name || env.name || env.slug,
+          enabled: idx === 0,
+          apiKey: '',
+          baseUrl: '',
+          dailyBudgetUsd: '',
+          active: env.active ?? true,
+        })),
+      );
+    }
+  }, [resolvedProductEnvs, envConfigs.length]);
+
+  const availableModels =
+    LLM_PROVIDERS.find((p) => p.value === provider)?.models || [];
+
   const handleNameChange = (value: string) => {
     setName(value);
-    const generatedTag = value
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '');
-    setTag(generatedTag);
-  };
-
-  // Handle provider change
-  const handleProviderChange = (newProvider: LLMProvider) => {
-    setProvider(newProvider);
-    const providerModels = LLM_PROVIDERS.find((p) => p.value === newProvider)?.models || [];
-    if (providerModels.length > 0) {
-      setModel(providerModels[0]);
-    } else {
-      setModel('');
+    if (!tagTouched) {
+      const generatedTag = value
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+      setTag(generatedTag);
     }
   };
 
-  // Update env config
+  const handleProviderChange = (newProvider: LLMProvider) => {
+    setProvider(newProvider);
+    const providerModels =
+      LLM_PROVIDERS.find((p) => p.value === newProvider)?.models || [];
+    if (providerModels.length > 0) {
+      setModel(providerModels[0]);
+      setUseCustomModelId(false);
+    } else {
+      setModel('');
+      setUseCustomModelId(true);
+    }
+  };
+
   const handleEnvConfigChange = (
     slug: string,
     field: keyof ModelEnvConfig,
-    value: string | boolean
+    value: string | boolean,
   ) => {
     setEnvConfigs((prev) =>
-      prev.map((env) =>
-        env.slug === slug ? { ...env, [field]: value } : env
-      )
+      prev.map((env) => (env.slug === slug ? { ...env, [field]: value } : env)),
     );
   };
 
-  // Validate form
+  const effectiveModelId =
+    provider === 'custom' || useCustomModelId ? customModel.trim() : model.trim();
+
   const validate = () => {
     const newErrors: Record<string, string> = {};
 
@@ -175,61 +238,124 @@ export default function NewModelTabContent({
 
     if (!tag.trim()) {
       newErrors.tag = 'Tag is required';
-    } else if (!/^[a-z0-9-]+$/.test(tag)) {
-      newErrors.tag = 'Tag must be lowercase letters, numbers, and hyphens only';
+    } else if (!/^\S+$/.test(tag)) {
+      newErrors.tag = 'Tag cannot contain spaces';
     }
 
-    if (provider === 'custom' && !customModel.trim()) {
-      newErrors.model = 'Model name is required for custom provider';
-    } else if (provider !== 'custom' && !model) {
-      newErrors.model = 'Please select a model';
+    if (!effectiveModelId) {
+      newErrors.model = 'Model ID is required';
     }
 
-    // Check at least one env has API key
-    const hasApiKey = envConfigs.some((env) => env.apiKey.trim());
-    if (!hasApiKey) {
-      newErrors.envs = 'At least one environment must have an API key';
+    const enabledEnvs = envConfigs.filter((env) => env.enabled);
+    if (enabledEnvs.length === 0) {
+      newErrors.envs = 'Enable and configure at least one environment';
+    } else {
+      for (const env of enabledEnvs) {
+        if (provider === 'custom') {
+          if (!env.baseUrl.trim()) {
+            newErrors[`env_${env.slug}_baseUrl`] =
+              'Base URL is required for custom providers';
+          }
+        } else if (!env.apiKey.trim()) {
+          newErrors[`env_${env.slug}_apiKey`] =
+            'API key (or $Secret{...} reference) is required';
+        }
+      }
     }
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
-  // Handle save
   const handleSave = async () => {
     if (!validate()) {
       toast.error('Please fix the validation errors');
       return;
     }
 
+    if (!sdkProxy && !onSave) {
+      toast.error('SDK session is not ready. Please reload and try again.');
+      return;
+    }
+
     setIsSaving(true);
     try {
-      const modelData = {
-        name,
-        tag,
-        description,
+      const configuredEnvs = envConfigs
+        .filter((env) => env.enabled)
+        .map((env) => {
+          const entry: {
+            slug: string;
+            apiKey?: string;
+            baseUrl?: string;
+            active: boolean;
+            dailyBudgetUsd?: number;
+          } = {
+            slug: env.slug,
+            active: env.active,
+          };
+          if (env.apiKey.trim()) entry.apiKey = env.apiKey.trim();
+          if (env.baseUrl.trim()) entry.baseUrl = env.baseUrl.trim();
+          if (env.dailyBudgetUsd.trim()) {
+            const parsed = Number(env.dailyBudgetUsd);
+            if (!Number.isNaN(parsed) && parsed >= 0) {
+              entry.dailyBudgetUsd = parsed;
+            }
+          }
+          return entry;
+        });
+
+      const payload = {
+        product: resolvedProductTag,
+        name: name.trim(),
+        tag: tag.trim(),
+        ...(description.trim() ? { description: description.trim() } : {}),
         provider,
-        model: provider === 'custom' ? customModel : model,
+        model: effectiveModelId,
         temperature,
-        ...(maxTokens && { maxTokens }),
-        ...(topP && { topP }),
-        ...(timeout && { timeout }),
-        envs: envConfigs.filter((env) => env.apiKey.trim()),
+        ...(maxTokens.trim() ? { maxTokens: Number(maxTokens) } : {}),
+        ...(topP.trim() ? { topP: Number(topP) } : {}),
+        ...(timeout.trim() ? { timeout: Number(timeout) } : {}),
+        envs: configuredEnvs,
       };
 
-      // Call onSave if provided
+      let created: any = payload;
       if (onSave) {
-        await onSave(modelData);
+        await onSave(payload);
+      } else if (sdkProxy) {
+        created = await sdkProxy.models.create(payload);
       }
 
-      // Update tab to remove dirty state
-      if (activeTabId) {
-        updateTab(activeTabId, { isDirty: false });
+      await queryClient.invalidateQueries({ queryKey: ['product'] });
+      await queryClient.invalidateQueries({ queryKey: ['products'] });
+      await queryClient.invalidateQueries({
+        queryKey: ['models', resolvedProductTag],
+      });
+
+      const targetTabId = tabId || activeTabId;
+      if (targetTabId) {
+        updateTab(targetTabId, {
+          title: payload.name,
+          type: 'model',
+          isDirty: false,
+          data: {
+            ...(created && typeof created === 'object' ? created : payload),
+            componentType: 'model',
+            isNew: false,
+            productId: resolvedProductId,
+            productTag: resolvedProductTag,
+            productName: resolvedProductName,
+            productEnvs: resolvedProductEnvs,
+          },
+        });
       }
 
-      toast.success('Model configuration created successfully');
-    } catch (error) {
-      toast.error('Failed to create model configuration');
+      toast.success(`Model "${payload.name}" created`);
+    } catch (error: any) {
+      const message =
+        extractSdkProxyErrorMessage(error) ||
+        error?.message ||
+        'Failed to create model configuration';
+      toast.error(message);
     } finally {
       setIsSaving(false);
     }
@@ -239,202 +365,248 @@ export default function NewModelTabContent({
     <div className="h-full overflow-auto bg-grey-100">
       <div className="max-w-3xl mx-auto p-6 space-y-6">
         {/* Header */}
-        <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-lg bg-rose-500/10 flex items-center justify-center">
-            <Brain className="h-6 w-6 text-rose-600" />
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-lg bg-rose-500/10 flex items-center justify-center">
+              <Brain className="h-6 w-6 text-rose-600" />
+            </div>
+            <div>
+              <h1 className="text-xl font-semibold text-grey">New AI Model</h1>
+              <p className="text-sm text-grey-600">
+                Configure a reusable LLM model for {resolvedProductName || resolvedProductTag || 'your product'}
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-xl font-semibold text-grey">New LLM Model</h1>
-            <p className="text-sm text-grey-600">Configure a reusable LLM model for your agents</p>
-          </div>
+          <Button onClick={handleSave} disabled={isSaving}>
+            {isSaving ? (
+              <>
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                Creating...
+              </>
+            ) : (
+              <>
+                <Save className="h-4 w-4 mr-2" />
+                Create Model
+              </>
+            )}
+          </Button>
         </div>
 
         {/* Basic Info */}
-        <div className="bg-white rounded-lg border border-grey-400 p-6 shadow-sm">
-          <h2 className="text-lg font-semibold text-grey mb-4">Basic Information</h2>
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="name" className="flex items-center gap-1">
-                  Name
-                  <span className="text-red">*</span>
-                </Label>
-                <Input
-                  id="name"
-                  value={name}
-                  onChange={(e) => handleNameChange(e.target.value)}
-                  placeholder="Claude Sonnet"
-                  className={cn('mt-1', errors.name && 'border-red')}
-                />
-                {errors.name && <p className="text-xs text-red mt-1">{errors.name}</p>}
-              </div>
-              <div>
-                <Label htmlFor="tag" className="flex items-center gap-1">
-                  Tag
-                  <span className="text-red">*</span>
-                  <TooltipProvider>
-                    <Tooltip>
-                      <TooltipTrigger>
-                        <Info className="h-3 w-3 text-grey-600" />
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <p>Reference this tag in your agent definitions</p>
-                      </TooltipContent>
-                    </Tooltip>
-                  </TooltipProvider>
-                </Label>
-                <Input
-                  id="tag"
-                  value={tag}
-                  onChange={(e) => setTag(e.target.value)}
-                  placeholder="claude-sonnet"
-                  className={cn('mt-1 font-mono', errors.tag && 'border-red')}
-                />
-                {errors.tag && <p className="text-xs text-red mt-1">{errors.tag}</p>}
-              </div>
+        <div className="bg-white rounded-lg border border-grey-400 p-6 shadow-sm space-y-4">
+          <h2 className="text-base font-semibold text-grey">Basic Information</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <Label htmlFor="model-name" className="flex items-center gap-1">
+                Name <span className="text-red">*</span>
+              </Label>
+              <Input
+                id="model-name"
+                value={name}
+                onChange={(e) => handleNameChange(e.target.value)}
+                placeholder="e.g., Claude Sonnet Primary"
+                className={cn('mt-1.5', errors.name && 'border-red')}
+              />
+              {errors.name && (
+                <p className="text-xs text-red mt-1">{errors.name}</p>
+              )}
             </div>
 
             <div>
-              <Label htmlFor="description">Description</Label>
-              <Textarea
-                id="description"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Describe the purpose of this model configuration..."
-                className="mt-1 h-20"
+              <Label htmlFor="model-tag" className="flex items-center gap-1">
+                Tag <span className="text-red">*</span>
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Info className="h-3.5 w-3.5 text-grey-500 cursor-help" />
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      <p className="text-xs">
+                        Unique identifier used in code and agent configs (no spaces)
+                      </p>
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              </Label>
+              <Input
+                id="model-tag"
+                value={tag}
+                onChange={(e) => {
+                  setTagTouched(true);
+                  setTag(e.target.value);
+                }}
+                placeholder="e.g., claude-sonnet"
+                className={cn('mt-1.5 font-mono text-sm', errors.tag && 'border-red')}
               />
+              {errors.tag && (
+                <p className="text-xs text-red mt-1">{errors.tag}</p>
+              )}
             </div>
+          </div>
+
+          <div>
+            <Label htmlFor="model-description">Description</Label>
+            <Textarea
+              id="model-description"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Describe what this model configuration is used for..."
+              rows={2}
+              className="mt-1.5"
+            />
           </div>
         </div>
 
-        {/* Model Configuration */}
-        <div className="bg-white rounded-lg border border-grey-400 p-6 shadow-sm">
-          <h2 className="text-lg font-semibold text-grey mb-4">Model Configuration</h2>
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label>Provider</Label>
-                <Select value={provider} onValueChange={(v) => handleProviderChange(v as LLMProvider)}>
-                  <SelectTrigger className="mt-1">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {LLM_PROVIDERS.map((p) => (
-                      <SelectItem key={p.value} value={p.value}>
-                        {p.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+        {/* Provider & Model */}
+        <div className="bg-white rounded-lg border border-grey-400 p-6 shadow-sm space-y-4">
+          <h2 className="text-base font-semibold text-grey">Provider & Model</h2>
 
-              <div>
-                <Label className="flex items-center gap-1">
-                  Model
-                  <span className="text-red">*</span>
-                </Label>
-                {provider === 'custom' ? (
-                  <Input
-                    value={customModel}
-                    onChange={(e) => setCustomModel(e.target.value)}
-                    placeholder="model-name"
-                    className={cn('mt-1', errors.model && 'border-red')}
-                  />
-                ) : (
-                  <Select value={model} onValueChange={setModel}>
-                    <SelectTrigger className={cn('mt-1', errors.model && 'border-red')}>
-                      <SelectValue placeholder="Select a model" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <Label>
+                Provider <span className="text-red">*</span>
+              </Label>
+              <Select
+                value={provider}
+                onValueChange={(v) => handleProviderChange(v as LLMProvider)}
+              >
+                <SelectTrigger className="mt-1.5">
+                  <SelectValue placeholder="Select provider" />
+                </SelectTrigger>
+                <SelectContent>
+                  {LLM_PROVIDERS.map((p) => (
+                    <SelectItem key={p.value} value={p.value}>
+                      {p.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div>
+              <Label>
+                Model <span className="text-red">*</span>
+              </Label>
+              {provider === 'custom' ? (
+                <Input
+                  value={customModel}
+                  onChange={(e) => setCustomModel(e.target.value)}
+                  placeholder="e.g., llama-3.3-70b-instruct"
+                  className={cn('mt-1.5 font-mono text-sm', errors.model && 'border-red')}
+                />
+              ) : (
+                <div className="space-y-2 mt-1.5">
+                  <Select
+                    value={useCustomModelId ? CUSTOM_MODEL_OPTION : model}
+                    onValueChange={(v) => {
+                      if (v === CUSTOM_MODEL_OPTION) {
+                        setUseCustomModelId(true);
+                      } else {
+                        setUseCustomModelId(false);
+                        setModel(v);
+                      }
+                    }}
+                  >
+                    <SelectTrigger className={cn(errors.model && 'border-red')}>
+                      <SelectValue placeholder="Select model" />
                     </SelectTrigger>
                     <SelectContent>
                       {availableModels.map((m) => (
-                        <SelectItem key={m} value={m}>
+                        <SelectItem key={m} value={m} className="font-mono text-xs">
                           {m}
                         </SelectItem>
                       ))}
+                      <SelectItem value={CUSTOM_MODEL_OPTION}>
+                        Other (enter model ID manually)
+                      </SelectItem>
                     </SelectContent>
                   </Select>
-                )}
-                {errors.model && <p className="text-xs text-red mt-1">{errors.model}</p>}
-              </div>
+                  {useCustomModelId && (
+                    <Input
+                      value={customModel}
+                      onChange={(e) => setCustomModel(e.target.value)}
+                      placeholder="Enter exact provider model ID"
+                      className={cn('font-mono text-sm', errors.model && 'border-red')}
+                    />
+                  )}
+                </div>
+              )}
+              {errors.model && (
+                <p className="text-xs text-red mt-1">{errors.model}</p>
+              )}
             </div>
+          </div>
 
-            {/* Temperature Slider */}
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <Label className="flex items-center gap-1">
-                  Temperature
-                  <TooltipProvider>
-                    <Tooltip>
-                      <TooltipTrigger>
-                        <Info className="h-3 w-3 text-grey-600" />
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <p>Controls randomness. Lower = more focused, higher = more creative</p>
-                      </TooltipContent>
-                    </Tooltip>
-                  </TooltipProvider>
-                </Label>
-                <span className="text-sm font-medium text-grey">{temperature}</span>
-              </div>
-              <Slider
-                value={[temperature]}
-                onValueChange={(val) => setTemperature(val[0])}
-                min={0}
-                max={2}
-                step={0.1}
-              />
-              <div className="flex justify-between text-xs text-grey-600 mt-1">
-                <span>Focused (0)</span>
-                <span>Balanced (1)</span>
-                <span>Creative (2)</span>
-              </div>
+          {/* Temperature */}
+          <div className="pt-2">
+            <div className="flex items-center justify-between mb-2">
+              <Label>Temperature</Label>
+              <span className="text-xs font-mono text-grey-600">{temperature.toFixed(2)}</span>
             </div>
+            <Slider
+              value={[temperature]}
+              min={0}
+              max={2}
+              step={0.05}
+              onValueChange={([v]) => setTemperature(v)}
+            />
+            <div className="flex justify-between text-[11px] text-grey-500 mt-1">
+              <span>0.0 (Deterministic)</span>
+              <span>1.0 (Balanced)</span>
+              <span>2.0 (Creative)</span>
+            </div>
+          </div>
 
-            {/* Advanced Options Toggle */}
+          {/* Advanced Parameters */}
+          <div className="pt-2 border-t border-grey-200">
             <button
               type="button"
-              onClick={() => setShowAdvanced(!showAdvanced)}
-              className="text-sm text-primary hover:underline"
+              onClick={() => setShowAdvanced((s) => !s)}
+              className="text-xs font-medium text-blue-600 hover:underline"
             >
-              {showAdvanced ? 'Hide' : 'Show'} advanced options
+              {showAdvanced ? 'Hide advanced parameters' : 'Show advanced parameters'}
             </button>
 
-            {/* Advanced Options */}
             {showAdvanced && (
-              <div className="grid grid-cols-3 gap-4 pt-4 border-t border-grey-400">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-3">
                 <div>
-                  <Label htmlFor="maxTokens">Max Tokens</Label>
+                  <Label htmlFor="max-tokens" className="text-xs">Max Tokens</Label>
                   <Input
-                    id="maxTokens"
+                    id="max-tokens"
                     type="number"
-                    value={maxTokens || ''}
-                    onChange={(e) => setMaxTokens(e.target.value ? parseInt(e.target.value, 10) : undefined)}
-                    placeholder="4096"
+                    min={1}
+                    max={200000}
+                    value={maxTokens}
+                    onChange={(e) => setMaxTokens(e.target.value)}
+                    placeholder="e.g., 4096"
                     className="mt-1"
                   />
                 </div>
                 <div>
-                  <Label htmlFor="topP">Top P</Label>
+                  <Label htmlFor="top-p" className="text-xs">Top P (0 - 1)</Label>
                   <Input
-                    id="topP"
+                    id="top-p"
                     type="number"
-                    step="0.1"
-                    min="0"
-                    max="1"
-                    value={topP || ''}
-                    onChange={(e) => setTopP(e.target.value ? parseFloat(e.target.value) : undefined)}
-                    placeholder="1.0"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={topP}
+                    onChange={(e) => setTopP(e.target.value)}
+                    placeholder="e.g., 0.9"
                     className="mt-1"
                   />
                 </div>
                 <div>
-                  <Label htmlFor="timeout">Timeout (ms)</Label>
+                  <Label htmlFor="timeout" className="text-xs">Timeout (ms)</Label>
                   <Input
                     id="timeout"
                     type="number"
-                    value={timeout || ''}
-                    onChange={(e) => setTimeout(e.target.value ? parseInt(e.target.value, 10) : undefined)}
-                    placeholder="30000"
+                    min={1000}
+                    max={600000}
+                    step={1000}
+                    value={timeout}
+                    onChange={(e) => setTimeout(e.target.value)}
+                    placeholder="e.g., 60000"
                     className="mt-1"
                   />
                 </div>
@@ -443,84 +615,191 @@ export default function NewModelTabContent({
           </div>
         </div>
 
-        {/* Environment Configuration */}
-        <div className="bg-white rounded-lg border border-grey-400 p-6 shadow-sm">
-          <h2 className="text-lg font-semibold text-grey mb-4">API Keys</h2>
-          <p className="text-sm text-grey-600 mb-4">
-            API keys are encrypted and stored securely. Configure keys for each environment.
-          </p>
-          {errors.envs && <p className="text-xs text-red mb-4">{errors.envs}</p>}
+        {/* Environments */}
+        <div className="bg-white rounded-lg border border-grey-400 p-6 shadow-sm space-y-4">
+          <div>
+            <h2 className="text-base font-semibold text-grey">Environments</h2>
+            <p className="text-xs text-grey-600 mt-0.5">
+              Configure credentials for at least one environment now. You can add or update other environments later.
+              API keys accept raw values (encrypted at rest) or{' '}
+              <code className="font-mono bg-grey-100 px-1 py-0.5 rounded">$Secret&#123;KEY_NAME&#125;</code>.
+            </p>
+          </div>
 
-          {envConfigs.length > 0 ? (
-            <div className="space-y-4">
-              {envConfigs.map((env) => (
-                <div
-                  key={env.slug}
-                  className="p-4 rounded-lg border border-grey-400 bg-grey-50"
-                >
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="font-medium text-grey">{env.slug}</span>
-                    <label className="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={env.active}
-                        onChange={(e) =>
-                          handleEnvConfigChange(env.slug, 'active', e.target.checked)
-                        }
-                        className="rounded border-grey-400"
-                      />
-                      Active
-                    </label>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <Label className="text-xs">API Key</Label>
-                      <Input
-                        type="password"
-                        value={env.apiKey}
-                        onChange={(e) =>
-                          handleEnvConfigChange(env.slug, 'apiKey', e.target.value)
-                        }
-                        placeholder="sk-..."
-                        className="mt-1"
-                      />
-                    </div>
-                    <div>
-                      <Label className="text-xs">Base URL (optional)</Label>
-                      <Input
-                        value={env.baseUrl}
-                        onChange={(e) =>
-                          handleEnvConfigChange(env.slug, 'baseUrl', e.target.value)
-                        }
-                        placeholder="https://api.provider.com"
-                        className="mt-1"
-                      />
-                    </div>
-                  </div>
-                </div>
-              ))}
+          {errors.envs && (
+            <p className="text-xs text-red">{errors.envs}</p>
+          )}
+
+          {envConfigs.length === 0 ? (
+            <div className="p-4 rounded-lg border border-dashed border-grey-300 text-sm text-grey-600">
+              No environments found on this product. Add an environment to the product first.
             </div>
           ) : (
-            <div className="text-center py-8 text-grey-600">
-              <p className="text-sm">No environments configured for this product</p>
-              <p className="text-xs mt-1">Add environments to the product first</p>
+            <div className="space-y-3">
+              {envConfigs.map((env) => {
+                const isKeyVisible = Boolean(showKeys[env.slug]);
+                const apiKeyError = errors[`env_${env.slug}_apiKey`];
+                const baseUrlError = errors[`env_${env.slug}_baseUrl`];
+
+                return (
+                  <div
+                    key={env.slug}
+                    className={cn(
+                      'rounded-lg border p-4 transition-colors',
+                      env.enabled
+                        ? 'border-grey-400 bg-white'
+                        : 'border-grey-200 bg-grey-50/70',
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleEnvConfigChange(env.slug, 'enabled', !env.enabled)
+                        }
+                        className="flex items-center gap-2.5 text-left"
+                      >
+                        <span
+                          className={cn(
+                            'w-4 h-4 rounded border flex items-center justify-center transition-colors',
+                            env.enabled
+                              ? 'bg-grey border-grey text-white'
+                              : 'border-grey-400 bg-white',
+                          )}
+                        >
+                          {env.enabled && <Check className="h-3 w-3" />}
+                        </span>
+                        <span className="font-medium text-sm text-grey">
+                          {env.envName}
+                        </span>
+                        <span className="text-xs font-mono text-grey-500 bg-grey-100 px-1.5 py-0.5 rounded">
+                          {env.slug}
+                        </span>
+                      </button>
+
+                      {env.enabled && (
+                        <label className="flex items-center gap-1.5 text-xs text-grey-600 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={env.active}
+                            onChange={(e) =>
+                              handleEnvConfigChange(env.slug, 'active', e.target.checked)
+                            }
+                            className="rounded border-grey-400"
+                          />
+                          Active
+                        </label>
+                      )}
+                    </div>
+
+                    {env.enabled && (
+                      <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="sm:col-span-2">
+                          <Label className="text-xs">
+                            API Key {provider !== 'custom' && <span className="text-red">*</span>}
+                          </Label>
+                          <div className="relative mt-1">
+                            <Input
+                              type={isKeyVisible ? 'text' : 'password'}
+                              value={env.apiKey}
+                              onChange={(e) =>
+                                handleEnvConfigChange(env.slug, 'apiKey', e.target.value)
+                              }
+                              placeholder={
+                                provider === 'anthropic'
+                                  ? 'sk-ant-... or $Secret{ANTHROPIC_API_KEY}'
+                                  : provider === 'openai'
+                                    ? 'sk-... or $Secret{OPENAI_API_KEY}'
+                                    : 'API key or $Secret{LLM_API_KEY}'
+                              }
+                              className={cn(
+                                'pr-10 font-mono text-xs',
+                                apiKeyError && 'border-red',
+                              )}
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setShowKeys((prev) => ({
+                                  ...prev,
+                                  [env.slug]: !prev[env.slug],
+                                }))
+                              }
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-grey-500 hover:text-grey"
+                            >
+                              {isKeyVisible ? (
+                                <EyeOff className="h-4 w-4" />
+                              ) : (
+                                <Eye className="h-4 w-4" />
+                              )}
+                            </button>
+                          </div>
+                          {apiKeyError && (
+                            <p className="text-xs text-red mt-1">{apiKeyError}</p>
+                          )}
+                        </div>
+
+                        <div>
+                          <Label className="text-xs">
+                            Base URL {provider === 'custom' && <span className="text-red">*</span>}
+                          </Label>
+                          <Input
+                            value={env.baseUrl}
+                            onChange={(e) =>
+                              handleEnvConfigChange(env.slug, 'baseUrl', e.target.value)
+                            }
+                            placeholder="https://api.example.com/v1"
+                            className={cn(
+                              'mt-1 font-mono text-xs',
+                              baseUrlError && 'border-red',
+                            )}
+                          />
+                          {baseUrlError && (
+                            <p className="text-xs text-red mt-1">{baseUrlError}</p>
+                          )}
+                        </div>
+
+                        <div>
+                          <Label className="text-xs">Daily Budget (USD, optional)</Label>
+                          <Input
+                            type="number"
+                            min={0}
+                            step={0.5}
+                            value={env.dailyBudgetUsd}
+                            onChange={(e) =>
+                              handleEnvConfigChange(
+                                env.slug,
+                                'dailyBudgetUsd',
+                                e.target.value,
+                              )
+                            }
+                            placeholder="e.g., 25"
+                            className="mt-1 text-xs"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
 
-        {/* Actions */}
-        <div className="flex items-center justify-end gap-3 pb-6">
-          <Button
-            onClick={handleSave}
-            disabled={isSaving}
-            className="gap-2"
-          >
+        {/* Footer Save */}
+        <div className="flex justify-end pb-6">
+          <Button onClick={handleSave} disabled={isSaving} size="lg">
             {isSaving ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <>
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                Creating Model...
+              </>
             ) : (
-              <Save className="h-4 w-4" />
+              <>
+                <Save className="h-4 w-4 mr-2" />
+                Create Model
+              </>
             )}
-            Create Model
           </Button>
         </div>
       </div>

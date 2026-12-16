@@ -32,6 +32,9 @@ import FeatureExplorerTab from './tabs/FeatureExplorerTab';
 import FeatureRunTab from './tabs/FeatureRunTab';
 import AgentExplorerTab from './tabs/AgentExplorerTab';
 import AgentRunTab from './tabs/AgentRunTab';
+import NewAgentTabContent from './tabs/NewAgentTabContent';
+import NewModelTabContent from './tabs/NewModelTabContent';
+import ModelTabContent from './tabs/ModelTabContent';
 import CacheTabContent from './tabs/CacheTabContent';
 import WebhookTabContent from './tabs/WebhookTabContent';
 import WebhookExplorerTab from './tabs/WebhookExplorerTab';
@@ -485,12 +488,35 @@ export default function TabContent() {
         return <ResilienceInvocationTab key={tab.id} {...tab.data} />;
 
       case 'agent':
+        if (tab.data?.isNew) {
+          return <NewAgentTabContent key={tab.id} tabId={tab.id} data={tab.data} />;
+        }
         // Check if this is an agent explorer tab
         if (tab.data?.isExplorer) {
-          return <AgentExplorerTab key={tab.id} agent={tab.data.agent} />;
+          return (
+            <AgentExplorerTab
+              key={tab.id}
+              tabId={tab.id}
+              product={tab.data.product}
+              agent={tab.data.agent}
+            />
+          );
         }
         // Default agent view
-        return <AgentExplorerTab key={tab.id} agent={tab.data} />;
+        return (
+          <AgentExplorerTab
+            key={tab.id}
+            tabId={tab.id}
+            product={tab.data?.product}
+            agent={tab.data}
+          />
+        );
+
+      case 'model':
+        if (tab.data?.isNew) {
+          return <NewModelTabContent key={tab.id} tabId={tab.id} data={tab.data} />;
+        }
+        return <ModelTabContent key={tab.id} tabId={tab.id} model={tab.data} />;
 
       case 'agent-run':
         // Check if we have the run data (may be missing after page reload)

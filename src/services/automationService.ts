@@ -476,6 +476,13 @@ export class AutomationService {
         availableActions: ['runAgent', 'configureAgent'],
         formIds: ['agent-form'],
       },
+      model: {
+        canInspectForms: true,
+        canFillForms: true,
+        canTriggerActions: true,
+        availableActions: ['createModel', 'updateModel', 'testModel'],
+        formIds: ['model-form'],
+      },
       'agent-run': {
         canInspectForms: false,
         canFillForms: false,
@@ -876,6 +883,7 @@ export class AutomationService {
       'resilience-invocation': 'Resilience Invocation',
       agent: 'Agent',
       'agent-run': 'Agent Run',
+      model: 'AI Model',
       'notification-explorer': 'Notification Explorer',
       'new-notification': 'New Notification',
       'notification-template': 'Notification Template',

@@ -61,6 +61,8 @@ export type SDKModule =
   | 'health'
   | 'fallback'
   | 'feature'
+  | 'models'
+  | 'agents'
   | 'secrets'
   | 'cloud';
 
@@ -939,6 +941,125 @@ export class SDKProxyService {
       this.execute<T>('fallback', 'delete', product, tag),
     run: <T = any>(data: any) => this.execute<T>('fallback', 'run', data),
     dispatch: <T = any>(data: any) => this.execute<T>('fallback', 'dispatch', data),
+  };
+
+  // ==================== MODELS MODULE ====================
+  models = {
+    create: <T = any>(data: {
+      product: string;
+      name: string;
+      tag: string;
+      description?: string;
+      provider: 'anthropic' | 'openai' | 'google' | 'cohere' | 'custom';
+      model: string;
+      temperature?: number;
+      maxTokens?: number;
+      topP?: number;
+      stopSequences?: string[];
+      timeout?: number;
+      reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high';
+      envs: Array<{
+        slug: string;
+        apiKey?: string;
+        baseUrl?: string;
+        active?: boolean;
+        description?: string;
+        dailyBudgetUsd?: number;
+      }>;
+    }) => this.execute<T>('models', 'create', data),
+    update: <T = any>(data: {
+      product: string;
+      tag: string;
+      name?: string;
+      description?: string;
+      provider?: 'anthropic' | 'openai' | 'google' | 'cohere' | 'custom';
+      model?: string;
+      temperature?: number;
+      maxTokens?: number;
+      topP?: number;
+      stopSequences?: string[];
+      timeout?: number;
+      reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high';
+      envs?: Array<{
+        slug: string;
+        apiKey?: string;
+        baseUrl?: string;
+        active?: boolean;
+        description?: string;
+        dailyBudgetUsd?: number;
+      }>;
+    }) => this.execute<T>('models', 'update', data),
+    fetch: <T = any>(data: { product: string; tag: string }) =>
+      this.execute<T>('models', 'fetch', data),
+    fetchAll: <T = any>(data: { product: string }) =>
+      this.execute<T>('models', 'fetchAll', data),
+    delete: <T = any>(data: { product: string; tag: string }) =>
+      this.execute<T>('models', 'delete', data),
+    generate: <T = any>(data: {
+      product: string;
+      env: string;
+      model: string;
+      prompt?: string;
+      system?: string;
+      messages?: Array<{ role: string; content: any }>;
+      temperature?: number;
+      maxTokens?: number;
+    }) => this.execute<T>('models', 'generate', data),
+    budget: <T = any>(data: { product: string; env: string; model: string }) =>
+      this.execute<T>('models', 'budget', data),
+    usage: <T = any>(data: {
+      product: string;
+      env?: string;
+      model?: string;
+      start?: string;
+      end?: string;
+      groupBy?: string;
+    }) => this.execute<T>('models', 'usage', data),
+  };
+
+  // ==================== AGENTS MODULE ====================
+  agents = {
+    run: <T = any>(options: {
+      product: string;
+      env: string;
+      tag: string;
+      input?: string;
+      content?: any;
+      context?: Record<string, any>;
+      maxIterations?: number;
+      timeout?: number;
+    }) => this.execute<T>('agents', 'run', options),
+    dispatch: <T = any>(options: {
+      product: string;
+      env: string;
+      tag: string;
+      input?: string;
+      content?: any;
+      context?: Record<string, any>;
+      delay?: number;
+      priority?: number;
+      webhook?: string;
+    }) => this.execute<T>('agents', 'dispatch', options),
+    status: <T = any>(options: {
+      product: string;
+      env: string;
+      execution_id: string;
+    }) => this.execute<T>('agents', 'status', options),
+    signal: <T = any>(options: {
+      product: string;
+      env: string;
+      execution_id: string;
+      signal: 'approve' | 'reject' | 'cancel' | 'pause' | 'resume' | 'inject';
+      payload?: any;
+    }) => this.execute<T>('agents', 'signal', options),
+    list: <T = any>(options: {
+      product: string;
+      env?: string;
+      agent?: string;
+      status?: string | string[];
+      page?: number;
+      limit?: number;
+    }) => this.execute<T>('agents', 'list', options),
   };
 }
 
