@@ -108,6 +108,7 @@ export default function ModelTabContent({ tabId, model: initialModel }: ModelTab
   );
   const [envRows, setEnvRows] = useState<EditableEnvRow[]>([]);
   const [showKeys, setShowKeys] = useState<Record<string, boolean>>({});
+  const [showBaseUrlOverride, setShowBaseUrlOverride] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -328,8 +329,9 @@ export default function ModelTabContent({ tabId, model: initialModel }: ModelTab
     }
   };
 
-  const presetModels =
-    LLM_PROVIDERS.find((p) => p.value === provider)?.models || [];
+  const selectedProviderMeta = LLM_PROVIDERS.find((p) => p.value === provider);
+  const presetModels = selectedProviderMeta?.models || [];
+  const inferredBaseUrl = selectedProviderMeta?.defaultBaseUrl;
 
   return (
     <div className="h-full overflow-auto bg-grey-100">
@@ -542,6 +544,18 @@ export default function ModelTabContent({ tabId, model: initialModel }: ModelTab
                   <h2 className="text-base font-semibold text-grey">Environments</h2>
                   <p className="text-xs text-grey-600 mt-0.5">
                     Leave API key blank on an existing environment to keep its stored key unchanged.
+                    {inferredBaseUrl && (
+                      <>
+                        {' '}Endpoint: <code className="font-mono text-grey">{inferredBaseUrl}</code>{' '}
+                        <button
+                          type="button"
+                          onClick={() => setShowBaseUrlOverride((v) => !v)}
+                          className="text-blue-600 hover:underline font-medium"
+                        >
+                          ({showBaseUrlOverride ? 'hide Base URL override' : 'override Base URL'})
+                        </button>
+                      </>
+                    )}
                   </p>
                 </div>
 
@@ -649,17 +663,21 @@ export default function ModelTabContent({ tabId, model: initialModel }: ModelTab
                             </div>
                           </div>
 
-                          <div>
-                            <Label className="text-xs">Base URL</Label>
-                            <Input
-                              value={row.baseUrl}
-                              onChange={(e) =>
-                                handleEnvChange(row.slug, 'baseUrl', e.target.value)
-                              }
-                              placeholder="https://..."
-                              className="mt-1 font-mono text-xs"
-                            />
-                          </div>
+                          {(provider === 'custom' || showBaseUrlOverride || Boolean(row.baseUrl)) && (
+                            <div>
+                              <Label className="text-xs">
+                                Base URL {provider === 'custom' ? <span className="text-red">*</span> : '(override)'}
+                              </Label>
+                              <Input
+                                value={row.baseUrl}
+                                onChange={(e) =>
+                                  handleEnvChange(row.slug, 'baseUrl', e.target.value)
+                                }
+                                placeholder={inferredBaseUrl || 'https://...'}
+                                className="mt-1 font-mono text-xs"
+                              />
+                            </div>
+                          )}
 
                           <div>
                             <Label className="text-xs">Daily Budget (USD)</Label>

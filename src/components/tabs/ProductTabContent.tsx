@@ -70,6 +70,8 @@ import appServicesReal from '@/services/appServicesReal';
 import toast from 'react-hot-toast';
 import InlineDatabaseForm from '@/components/forms/InlineDatabaseForm';
 import InlineStorageForm from '@/components/forms/InlineStorageForm';
+import NewModelTabContent from '@/components/tabs/NewModelTabContent';
+import NewAgentTabContent from '@/components/tabs/NewAgentTabContent';
 import InlineSessionForm from '@/components/forms/InlineSessionForm';
 import InlineCacheForm from '@/components/forms/InlineCacheForm';
 import InlineMessageBrokerForm from '@/components/forms/InlineMessageBrokerForm';
@@ -2490,6 +2492,37 @@ export default function ProductTabContent({
       if (inlineCreateMode === 'notifier') {
         return <InlineNotifierForm product={productProps} {...formCallbacks} />;
       }
+
+      // AI Model
+      if (inlineCreateMode === 'model') {
+        return (
+          <NewModelTabContent
+            data={{
+              productId: product._id,
+              productTag: product.tag,
+              productName: product.name,
+              productEnvs: product.envs || [],
+            }}
+            {...formCallbacks}
+          />
+        );
+      }
+
+      // AI Agent
+      if (inlineCreateMode === 'agent') {
+        return (
+          <NewAgentTabContent
+            data={{
+              productId: product._id,
+              productTag: product.tag,
+              productName: product.name,
+              productEnvs: product.envs || [],
+              productModels: ((product as any)?.models || []).filter((m: any) => m?.deleted !== true),
+            }}
+            {...formCallbacks}
+          />
+        );
+      }
     }
 
     if (activeCategory === 'overview') {
@@ -3271,7 +3304,7 @@ export default function ProductTabContent({
             <button
               onClick={() => {
                 setShowIntelligenceTypeDialog(false);
-                openNewComponentTab('agent');
+                setInlineCreateMode('agent');
               }}
               className="flex items-center gap-3 sm:gap-4 p-3 sm:p-4 rounded-lg border border-grey-300 hover:border-primary hover:bg-primary/5 transition-colors text-left active:bg-primary/10"
             >
@@ -3291,7 +3324,7 @@ export default function ProductTabContent({
             <button
               onClick={() => {
                 setShowIntelligenceTypeDialog(false);
-                openNewComponentTab('model');
+                setInlineCreateMode('model');
               }}
               className="flex items-center gap-3 sm:gap-4 p-3 sm:p-4 rounded-lg border border-grey-300 hover:border-primary hover:bg-primary/5 transition-colors text-left active:bg-primary/10"
             >

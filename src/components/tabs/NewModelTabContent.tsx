@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   Check,
+  ArrowLeft,
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
@@ -36,10 +37,16 @@ import { extractSdkProxyErrorMessage } from '@/utils/sdkProxyError';
 
 export type LLMProvider = 'anthropic' | 'openai' | 'google' | 'cohere' | 'custom';
 
-export const LLM_PROVIDERS: { value: LLMProvider; label: string; models: string[] }[] = [
+export const LLM_PROVIDERS: {
+  value: LLMProvider;
+  label: string;
+  defaultBaseUrl?: string;
+  models: string[];
+}[] = [
   {
     value: 'anthropic',
     label: 'Anthropic',
+    defaultBaseUrl: 'https://api.anthropic.com',
     models: [
       'claude-opus-5-5',
       'claude-sonnet-5-5',
@@ -54,6 +61,7 @@ export const LLM_PROVIDERS: { value: LLMProvider; label: string; models: string[
   {
     value: 'openai',
     label: 'OpenAI',
+    defaultBaseUrl: 'https://api.openai.com',
     models: [
       'gpt-6.3-astra',
       'gpt-6.2-sol',
@@ -70,6 +78,7 @@ export const LLM_PROVIDERS: { value: LLMProvider; label: string; models: string[
   {
     value: 'google',
     label: 'Google',
+    defaultBaseUrl: 'https://generativelanguage.googleapis.com',
     models: [
       'gemini-4-carbon',
       'gemini-4-argon',
@@ -86,6 +95,7 @@ export const LLM_PROVIDERS: { value: LLMProvider; label: string; models: string[
   {
     value: 'cohere',
     label: 'Cohere',
+    defaultBaseUrl: 'https://api.cohere.com',
     models: [
       'command-a-plus-05-2026',
       'command-a-03-2025',
@@ -125,6 +135,8 @@ interface NewModelTabContentProps {
   productTag?: string;
   productEnvs?: Array<{ slug: string; env_name?: string; name?: string; active?: boolean }>;
   onSave?: (data: any) => void;
+  onCancel?: () => void;
+  onSuccess?: () => void;
 }
 
 const CUSTOM_MODEL_OPTION = '__custom__';
@@ -136,6 +148,8 @@ export default function NewModelTabContent({
   productTag: propProductTag,
   productEnvs: propProductEnvs,
   onSave,
+  onCancel,
+  onSuccess,
 }: NewModelTabContentProps) {
   const { updateTab, activeTabId } = useWorkbenchStore();
   const { user, currentWorkspaceId } = useAuth();
@@ -173,6 +187,7 @@ export default function NewModelTabContent({
   const [topP, setTopP] = useState<string>('');
   const [timeout, setTimeout] = useState<string>('');
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showBaseUrlOverride, setShowBaseUrlOverride] = useState(false);
   const [showKeys, setShowKeys] = useState<Record<string, boolean>>({});
   const [isSaving, setIsSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -205,8 +220,9 @@ export default function NewModelTabContent({
     }
   }, [resolvedProductEnvs, envConfigs.length]);
 
-  const availableModels =
-    LLM_PROVIDERS.find((p) => p.value === provider)?.models || [];
+  const selectedProviderMeta = LLM_PROVIDERS.find((p) => p.value === provider);
+  const availableModels = selectedProviderMeta?.models || [];
+  const inferredBaseUrl = selectedProviderMeta?.defaultBaseUrl;
 
   const handleNameChange = (value: string) => {
     setName(value);
@@ -347,6 +363,13 @@ export default function NewModelTabContent({
         queryKey: ['models', resolvedProductTag],
       });
 
+      toast.success(`Model "${payload.name}" created`);
+
+      if (onSuccess) {
+        onSuccess();
+        return;
+      }
+
       const targetTabId = tabId || activeTabId;
       if (targetTabId) {
         updateTab(targetTabId, {
@@ -364,8 +387,6 @@ export default function NewModelTabContent({
           },
         });
       }
-
-      toast.success(`Model "${payload.name}" created`);
     } catch (error: any) {
       const message =
         extractSdkProxyErrorMessage(error) ||
@@ -383,6 +404,11 @@ export default function NewModelTabContent({
         {/* Header */}
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
+            {onCancel && (
+              <Button variant="ghost" size="icon" onClick={onCancel} className="h-9 w-9">
+                <ArrowLeft className="h-4 w-4" />
+              </Button>
+            )}
             <div className="w-11 h-11 rounded-lg bg-rose-500/10 flex items-center justify-center">
               <Brain className="h-6 w-6 text-rose-600" />
             </div>
@@ -393,7 +419,13 @@ export default function NewModelTabContent({
               </p>
             </div>
           </div>
-          <Button onClick={handleSave} disabled={isSaving}>
+          <div className="flex items-center gap-2">
+            {onCancel && (
+              <Button variant="outline" onClick={onCancel} disabled={isSaving}>
+                Cancel
+              </Button>
+            )}
+            <Button onClick={handleSave} disabled={isSaving}>
             {isSaving ? (
               <>
                 <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -405,7 +437,8 @@ export default function NewModelTabContent({
                 Create Model
               </>
             )}
-          </Button>
+            </Button>
+          </div>
         </div>
 
         {/* Basic Info */}
@@ -552,6 +585,22 @@ export default function NewModelTabContent({
               )}
             </div>
           </div>
+
+          {inferredBaseUrl && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-grey-50 border border-grey-200 px-3 py-2 text-xs text-grey-600">
+              <span>
+                Inferred endpoint:{' '}
+                <code className="font-mono text-grey">{inferredBaseUrl}</code>
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowBaseUrlOverride((v) => !v)}
+                className="text-blue-600 hover:underline font-medium"
+              >
+                {showBaseUrlOverride ? 'Hide Base URL override' : 'Override Base URL (proxy/gateway)'}
+              </button>
+            </div>
+          )}
 
           {/* Temperature */}
           <div className="pt-2">
@@ -755,25 +804,27 @@ export default function NewModelTabContent({
                           )}
                         </div>
 
-                        <div>
-                          <Label className="text-xs">
-                            Base URL {provider === 'custom' && <span className="text-red">*</span>}
-                          </Label>
-                          <Input
-                            value={env.baseUrl}
-                            onChange={(e) =>
-                              handleEnvConfigChange(env.slug, 'baseUrl', e.target.value)
-                            }
-                            placeholder="https://api.example.com/v1"
-                            className={cn(
-                              'mt-1 font-mono text-xs',
-                              baseUrlError && 'border-red',
+                        {(provider === 'custom' || showBaseUrlOverride) && (
+                          <div>
+                            <Label className="text-xs">
+                              Base URL {provider === 'custom' ? <span className="text-red">*</span> : '(optional override)'}
+                            </Label>
+                            <Input
+                              value={env.baseUrl}
+                              onChange={(e) =>
+                                handleEnvConfigChange(env.slug, 'baseUrl', e.target.value)
+                              }
+                              placeholder={inferredBaseUrl || 'https://api.example.com/v1'}
+                              className={cn(
+                                'mt-1 font-mono text-xs',
+                                baseUrlError && 'border-red',
+                              )}
+                            />
+                            {baseUrlError && (
+                              <p className="text-xs text-red mt-1">{baseUrlError}</p>
                             )}
-                          />
-                          {baseUrlError && (
-                            <p className="text-xs text-red mt-1">{baseUrlError}</p>
-                          )}
-                        </div>
+                          </div>
+                        )}
 
                         <div>
                           <Label className="text-xs">Daily Budget (USD, optional)</Label>
@@ -816,7 +867,8 @@ export default function NewModelTabContent({
                 Create Model
               </>
             )}
-          </Button>
+            </Button>
+          </div>
         </div>
       </div>
     </div>

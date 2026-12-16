@@ -5,6 +5,7 @@ import {
   Loader2,
   Info,
   Check,
+  ArrowLeft,
 } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
@@ -41,11 +42,13 @@ interface NewAgentTabContentProps {
     productEnvs?: Array<{ slug: string; env_name?: string; name?: string; active?: boolean }>;
     productModels?: Array<any>;
   };
+  onCancel?: () => void;
+  onSuccess?: () => void;
 }
 
 const CUSTOM_CONFIG_OPTION = '__inline__';
 
-export default function NewAgentTabContent({ tabId, data }: NewAgentTabContentProps) {
+export default function NewAgentTabContent({ tabId, data, onCancel, onSuccess }: NewAgentTabContentProps) {
   const { updateTab, activeTabId } = useWorkbenchStore();
   const { user, currentWorkspaceId } = useAuth();
   const queryClient = useQueryClient();
@@ -221,6 +224,13 @@ export default function NewAgentTabContent({ tabId, data }: NewAgentTabContentPr
       await queryClient.invalidateQueries({ queryKey: ['product'] });
       await queryClient.invalidateQueries({ queryKey: ['products'] });
 
+      toast.success(`Agent "${agentPayload.name}" created`);
+
+      if (onSuccess) {
+        onSuccess();
+        return;
+      }
+
       const firstEnvSlug = envs.find((e) => e.active)?.slug || productEnvs[0]?.slug || '';
       const targetTabId = tabId || activeTabId;
       if (targetTabId) {
@@ -248,8 +258,6 @@ export default function NewAgentTabContent({ tabId, data }: NewAgentTabContentPr
           },
         });
       }
-
-      toast.success(`Agent "${agentPayload.name}" created`);
     } catch (error: any) {
       const msg =
         error?.response?.data?.message ||
@@ -270,6 +278,11 @@ export default function NewAgentTabContent({ tabId, data }: NewAgentTabContentPr
         {/* Header */}
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
+            {onCancel && (
+              <Button variant="ghost" size="icon" onClick={onCancel} className="h-9 w-9">
+                <ArrowLeft className="h-4 w-4" />
+              </Button>
+            )}
             <div className="w-11 h-11 rounded-lg bg-violet-500/10 flex items-center justify-center">
               <Bot className="h-6 w-6 text-violet-600" />
             </div>
@@ -280,7 +293,13 @@ export default function NewAgentTabContent({ tabId, data }: NewAgentTabContentPr
               </p>
             </div>
           </div>
-          <Button onClick={handleSave} disabled={isSaving}>
+          <div className="flex items-center gap-2">
+            {onCancel && (
+              <Button variant="outline" onClick={onCancel} disabled={isSaving}>
+                Cancel
+              </Button>
+            )}
+            <Button onClick={handleSave} disabled={isSaving}>
             {isSaving ? (
               <>
                 <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -292,7 +311,8 @@ export default function NewAgentTabContent({ tabId, data }: NewAgentTabContentPr
                 Create Agent
               </>
             )}
-          </Button>
+            </Button>
+          </div>
         </div>
 
         {/* Basic Info */}
@@ -601,7 +621,8 @@ export default function NewAgentTabContent({ tabId, data }: NewAgentTabContentPr
                 Create Agent
               </>
             )}
-          </Button>
+            </Button>
+          </div>
         </div>
       </div>
     </div>
