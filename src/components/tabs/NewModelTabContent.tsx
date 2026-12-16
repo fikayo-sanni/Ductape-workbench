@@ -119,7 +119,6 @@ interface ModelEnvConfig {
   enabled: boolean;
   apiKey: string;
   baseUrl: string;
-  dailyBudgetUsd: string;
   active: boolean;
 }
 
@@ -199,7 +198,6 @@ export default function NewModelTabContent({
       enabled: idx === 0,
       apiKey: '',
       baseUrl: '',
-      dailyBudgetUsd: '',
       active: env.active ?? true,
     })),
   );
@@ -320,19 +318,12 @@ export default function NewModelTabContent({
             apiKey?: string;
             baseUrl?: string;
             active: boolean;
-            dailyBudgetUsd?: number;
           } = {
             slug: env.slug,
             active: env.active,
           };
           if (env.apiKey.trim()) entry.apiKey = env.apiKey.trim();
           if (env.baseUrl.trim()) entry.baseUrl = env.baseUrl.trim();
-          if (env.dailyBudgetUsd.trim()) {
-            const parsed = Number(env.dailyBudgetUsd);
-            if (!Number.isNaN(parsed) && parsed >= 0) {
-              entry.dailyBudgetUsd = parsed;
-            }
-          }
           return entry;
         });
 
@@ -805,7 +796,7 @@ export default function NewModelTabContent({
                         </div>
 
                         {(provider === 'custom' || showBaseUrlOverride) && (
-                          <div>
+                          <div className="sm:col-span-2">
                             <Label className="text-xs">
                               Base URL {provider === 'custom' ? <span className="text-red">*</span> : '(optional override)'}
                             </Label>
@@ -825,25 +816,6 @@ export default function NewModelTabContent({
                             )}
                           </div>
                         )}
-
-                        <div>
-                          <Label className="text-xs">Daily Budget (USD, optional)</Label>
-                          <Input
-                            type="number"
-                            min={0}
-                            step={0.5}
-                            value={env.dailyBudgetUsd}
-                            onChange={(e) =>
-                              handleEnvConfigChange(
-                                env.slug,
-                                'dailyBudgetUsd',
-                                e.target.value,
-                              )
-                            }
-                            placeholder="e.g., 25"
-                            className="mt-1 text-xs"
-                          />
-                        </div>
                       </div>
                     )}
                   </div>
