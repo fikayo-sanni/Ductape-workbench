@@ -9,7 +9,7 @@ import { useDeployCapabilities, useRefreshDeploy } from '@/hooks/useDeployContro
 import { buildDeploymentPlanRequest, controlError, deploymentIntents, type DeploymentIntent } from '@/utils/deployControls';
 import { formatTraffic, shortHash, type IDeployment } from '@/utils/deployments';
 import { cn } from '@/lib/utils';
-import { Note } from './controls';
+import { Field, NativeSelect, Note } from './controls';
 import TrafficPicker from './TrafficPicker';
 
 /** Plans a change to a deployment that exists: more or less traffic, a redeploy, or a rollback. Each says why it is unavailable. */
@@ -20,14 +20,19 @@ export default function DeploymentPlanDialog({
   const refresh = useRefreshDeploy();
   const [intent, setIntent] = useState<DeploymentIntent>('traffic');
   const [traffic, setTraffic] = useState('100');
+  const [access, setAccess] = useState('default');
   const [problem, setProblem] = useState<string | undefined>();
 
   useEffect(() => {
-    if (deployment) { setIntent(initialIntent ?? 'traffic'); setTraffic(String(Math.min(100, Math.max(0, Math.round(deployment.trafficPercent))))); setProblem(undefined); }
+    if (deployment) { setAccess('default'); setIntent(initialIntent ?? 'traffic'); setTraffic(String(Math.min(100, Math.max(0, Math.round(deployment.trafficPercent))))); setProblem(undefined); }
   }, [deployment, initialIntent]);
 
+  const canSetAccess = intent === 'redeploy' && deployment?.kind === 'service' && ['cloud_run', 'azure_container_apps', 'aws_lambda'].includes(deployment.target.kind);
   const create = useMutation({
-    mutationFn: () => createDeploymentPlan(auth, deployment!.id, buildDeploymentPlanRequest(deployment!, intent, traffic)),
+    mutationFn: () => createDeploymentPlan(auth, deployment!.id, {
+      ...buildDeploymentPlanRequest(deployment!, intent, traffic),
+      ...(canSetAccess && access !== 'default' ? { runtime: { publicAccess: access === 'public' } } : {}),
+    }),
     onSuccess: async (plan) => { toast.success('Plan made. Nothing has changed in your cloud yet.'); await refresh(); onCreated(plan.id); },
     onError: (error) => setProblem(controlError(error, 'The plan could not be made.').message),
   });
@@ -65,6 +70,15 @@ export default function DeploymentPlanDialog({
             </label>
           ))}
         </div>
+        {canSetAccess && chosen?.enabled ? (
+          <Field label="Invocation access" htmlFor="redeploy-public-access" hint="This change applies to the entire service and requires human approval.">
+            <NativeSelect id="redeploy-public-access" value={access} onChange={event => setAccess(event.target.value)}>
+              <option value="default">Keep existing access</option>
+              <option value="iam">Require provider authentication</option>
+              <option value="public">Allow public access</option>
+            </NativeSelect>
+          </Field>
+        ) : null}
         {intent === 'traffic' && chosen?.enabled ? <TrafficPicker value={traffic} onChange={setTraffic} from={deployment.trafficPercent} /> : null}
         {intent === 'rollback' && chosen?.enabled ? (
           <Note tone="info">Goes back to release {shortHash(deployment.lastGoodReleaseHash)}, the last one that was serving all traffic, and sends it 100%.</Note>

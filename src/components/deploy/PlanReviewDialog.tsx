@@ -99,6 +99,9 @@ export default function PlanReviewDialog({ auth, planId, onClose }: { auth: IDep
               {detail.warnings.length > 0 ? <Note tone="warn">{detail.warnings.join(' ')}</Note> : null}
 
               <dl className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-3">
+                {typeof detail.desired.runtime?.publicAccess === 'boolean' ? (
+                  <Fact label="Invocation access">{detail.desired.runtime.publicAccess ? 'Public' : 'Provider authentication required'}</Fact>
+                ) : null}
                 {detail.desired.runtime?.vpcEgress ? (
                   <Fact label="Cloud Run VPC egress"><code>{JSON.stringify(detail.desired.runtime.vpcEgress)}</code></Fact>
                 ) : null}

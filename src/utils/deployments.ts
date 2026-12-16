@@ -103,6 +103,13 @@ const TARGET_LABEL: Record<string, string> = {
   aws_ecs_express: 'AWS ECS Express',
   azure_container_apps: 'Azure Container Apps',
   cloudflare_workers: 'Cloudflare Workers',
+  gcp_compute_engine: 'GCP Compute Engine',
+  aws_ec2: 'AWS EC2',
+  hetzner_vps: 'Hetzner VPS',
+  gcp_gke: 'Google Kubernetes Engine',
+  aws_eks: 'Amazon EKS',
+  azure_aks: 'Azure Kubernetes Service',
+  kubernetes: 'Generic Kubernetes',
   vps: 'VPS',
 };
 

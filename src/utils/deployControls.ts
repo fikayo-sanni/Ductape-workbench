@@ -16,6 +16,8 @@ export interface IDeployCapabilities {
   stepUp: { mode: 'off' | 'production' | 'all' | 'misconfigured'; ready: boolean; method: string };
   /** The target kinds a writer exists for, such as cloud_run. */
   targets: string[];
+  configuredTargets?: Array<{ kind: string; tag: string; env: string }>;
+  plannedTargets?: Array<{ kind: string; label: string }>;
   /** Whether any worker has checked in lately. A plan that is applied only moves forward while one is running. */
   worker?: { alive: boolean; lastSeenAt?: string; inFlight?: number; oldestInFlightSeconds?: number; lastError?: string };
 }
@@ -113,7 +115,7 @@ export const isSixDigitCode = (value: string): boolean => /^[0-9]{6}$/.test(valu
 export type PlanStage = 'blocked' | 'pending_approval' | 'approved' | 'ready' | 'applied' | 'expired';
 export type PlanIntent = 'deploy' | 'redeploy' | 'rollback' | 'traffic';
 
-export interface IPlanAction { type: 'create' | 'update_release' | 'shift_traffic' | 'noop' | 'conflict'; reason: string; resource: string }
+export interface IPlanAction { type: 'create' | 'update_release' | 'shift_traffic' | 'update_access' | 'noop' | 'conflict'; reason: string; resource: string }
 
 export interface IPlanDesired {
   product: string;
@@ -166,7 +168,7 @@ const INTENT_LABEL: Record<PlanIntent, string> = { deploy: 'Deploy', redeploy: '
 export const describeIntent = (intent: string | undefined): string => (intent ? INTENT_LABEL[intent as PlanIntent] ?? intent : 'Deploy');
 
 const ACTION_LABEL: Record<IPlanAction['type'], string> = {
-  create: 'Create', update_release: 'Update release', shift_traffic: 'Shift traffic', noop: 'No change', conflict: 'Conflict',
+  create: 'Create', update_release: 'Update release', shift_traffic: 'Shift traffic', update_access: 'Update invocation access', noop: 'No change', conflict: 'Conflict',
 };
 export const describeAction = (type: string): { label: string; tone: Tone } => ({
   label: ACTION_LABEL[type as IPlanAction['type']] ?? type,
@@ -306,6 +308,7 @@ export interface ITargetOption {
   enabled: boolean;
   reason?: string;
   defaultRegion: string;
+  env?: string;
 }
 
 /** The region a connection falls back to, from what it holds. Empty when it names none, and the person says. */
@@ -355,6 +358,13 @@ export function targetOptions(connections: IConnectionLike[], caps: IDeployCapab
       }
     }
   }
+  for (const target of caps?.configuredTargets ?? []) {
+    options.push({
+      key: `${target.tag}::${target.kind}`, connectionTag: target.tag,
+      label: `${target.tag} (${target.kind} · ${target.env})`, env: target.env, provider: 'configured',
+      targetKind: target.kind, enabled: caps?.targets.includes(target.kind) === true, defaultRegion: '',
+    });
+  }
   return options.sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.label.localeCompare(b.label));
 }
 
@@ -376,12 +386,13 @@ export interface INewPlanInput {
   target: ITargetOption | undefined;
   region: string;
   trafficPercent: number | string;
+  publicAccess?: boolean;
   vpcEgress?: { network: string; subnet: string; provision?: boolean };
   awsVpcEgress?: { subnetIds: string[]; securityGroupIds: string[] };
 }
 
 export interface INewPlanRequest {
-  runtime?: { vpcEgress?: INewPlanInput['vpcEgress']; awsVpcEgress?: INewPlanInput['awsVpcEgress'] };
+  runtime?: { publicAccess?: boolean; vpcEgress?: INewPlanInput['vpcEgress']; awsVpcEgress?: INewPlanInput['awsVpcEgress'] };
   product: string;
   kind: 'function' | 'service';
   function?: string;
@@ -398,6 +409,8 @@ export function releaseFitsTarget(release: Pick<IReleaseLike, 'artifact' | 'kind
   if (!targetKind) return on();
   const bundle = release.artifact === 'worker_bundle';
   const workers = targetKind === 'cloudflare_workers';
+  const hostTargets = ['gcp_compute_engine', 'aws_ec2', 'hetzner_vps', 'gcp_gke', 'aws_eks', 'azure_aks', 'kubernetes'];
+  if (hostTargets.includes(targetKind) && release.kind !== 'service') return off('This target deploys container services.');
   if (bundle && !workers) return off('This release is a Cloudflare Worker bundle. It runs only on a Cloudflare Workers target.');
   if (workers && release.kind === 'service') return off('Cloudflare Workers cannot run a service. Deploy it to Cloud Run, Lambda or Container Apps.');
   if (workers && !bundle) return off('This release is a container image, which Cloudflare Workers cannot run. Publish a bundle with: ductape deploy releases publish-worker');
@@ -409,11 +422,13 @@ export function buildNewPlanRequest(input: INewPlanInput): INewPlanRequest {
   if (!input.release) throw new Error('Choose the release to deploy.');
   if (!input.env) throw new Error('Choose an environment.');
   if (!input.target) throw new Error('Choose a cloud connection to deploy through.');
+  if (input.target.env && input.target.env !== input.env) throw new Error('Choose a target configured for this environment.');
   if (!input.target.enabled) throw new Error(input.target.reason ?? 'That connection cannot be deployed through.');
   const fits = releaseFitsTarget(input.release, input.target.targetKind);
   if (!fits.enabled) throw new Error(fits.reason);
   const traffic = validateTraffic(input.trafficPercent);
   if (!traffic.ok) throw new Error(traffic.error);
+  if (input.target.provider === 'configured' && traffic.value !== 100) throw new Error('VM and Kubernetes deployments require 100% traffic.');
   if (input.target.targetKind === 'aws_ecs_express' && traffic.value !== 100) throw new Error('ECS Express Mode cannot split traffic: AWS runs its own canary on every update. Use 100%, or deploy to Fargate to control the split.');
   const region = input.region.trim();
   const vpcEgress = input.vpcEgress;
@@ -425,8 +440,13 @@ export function buildNewPlanRequest(input: INewPlanInput): INewPlanRequest {
     product: input.product, kind: input.release.kind, ...name, version: input.release.version, env: input.env,
     target: { kind: input.target.targetKind, connection: input.target.connectionTag, ...(region ? { region } : {}) },
     releaseHash: input.release.releaseHash, trafficPercent: traffic.value,
-    ...(vpcEgress ? { runtime: { vpcEgress } } : {}),
-    ...(input.awsVpcEgress ? { runtime: { awsVpcEgress: input.awsVpcEgress } } : {}),
+    ...(vpcEgress || input.awsVpcEgress || input.publicAccess !== undefined ? {
+      runtime: {
+        ...(vpcEgress ? { vpcEgress } : {}),
+        ...(input.awsVpcEgress ? { awsVpcEgress: input.awsVpcEgress } : {}),
+        ...(input.publicAccess !== undefined ? { publicAccess: input.publicAccess } : {}),
+      },
+    } : {}),
   };
 }
 
@@ -477,7 +497,7 @@ export function deploymentIntents(deployment: IDeployment, caps: IDeployCapabili
   ];
 }
 
-export interface IDeploymentPlanRequest { intent: DeploymentIntent; trafficPercent?: number; releaseHash?: string }
+export interface IDeploymentPlanRequest { runtime?: { publicAccess: boolean }; intent: DeploymentIntent; trafficPercent?: number; releaseHash?: string }
 
 export function buildDeploymentPlanRequest(deployment: IDeployment, intent: DeploymentIntent, traffic?: number | string): IDeploymentPlanRequest {
   if (intent === 'redeploy') return { intent };

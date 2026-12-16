@@ -1,4 +1,3 @@
-import { ResourceMetricCard } from '@/components/resource-overview/ResourceMetricCard';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -32,6 +31,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { featureInputSampleJson, LEGACY_HARDCODED_FEATURE_INPUT } from '@/utils/featureInputSample';
 import { Label } from '@/components/ui/label';
 import {
   Dialog,
@@ -50,10 +50,13 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { ActivityTimelinePanel } from '@/components/activity/ActivityTimelinePanel';
+import { Panel, StatTile } from '@/components/tabs/ProductSection';
 import toast from 'react-hot-toast';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import { getTabState, saveTabState } from '@/lib/tab-state-manager';
 import { useAuth } from '@/store/useAuth';
+import { useResilienceProxy } from '@/hooks/useResilienceProxy';
+import { extractSdkProxyErrorMessage } from '@/utils/sdkProxyError';
 import {
   fetchFeatureRunsPage,
   mapProcessorResultToFeatureRun,
@@ -66,6 +69,8 @@ interface FeatureExplorerTabProps {
     name?: string;
     tag?: string;
     productTag?: string;
+    /** The feature's declared input, used to build the Run Feature payload. */
+    input?: unknown;
     env?: {
       slug?: string;
     };
@@ -201,18 +206,26 @@ function getTimeRangeDates(range: '1h' | '24h' | '7d' | '30d' | 'all'): { start_
   return { start_date: start.toISOString(), end_date: end.toISOString() };
 }
 
+const TIME_RANGE_LABELS: Record<'1h' | '24h' | '7d' | '30d' | 'all', string> = {
+  '1h': 'last hour',
+  '24h': 'last 24 hours',
+  '7d': 'last 7 days',
+  '30d': 'last 30 days',
+  all: 'all time',
+};
+
 const DEFAULT_FORM_STATE: FeatureExplorerFormState = {
   statusFilter: 'all',
   searchQuery: '',
   timeRange: '24h',
   listViewMode: 'list',
   viewMode: 'overview',
-  executeInput: '{\n  "orderId": "ORD-EXAMPLE",\n  "amount": 99.99,\n  "currency": "USD"\n}',
 };
 
 export default function FeatureExplorerTab({ tabId, feature = {}, product }: FeatureExplorerTabProps) {
   const { setSidebarCollapsed, openTab } = useWorkbenchStore();
   const { user, currentWorkspaceId } = useAuth();
+  const proxy = useResilienceProxy();
   const hasRestoredRef = useRef(false);
   const skipNextSaveRef = useRef(true); // skip first save on mount so we don't overwrite restored state
 
@@ -224,7 +237,8 @@ export default function FeatureExplorerTab({ tabId, feature = {}, product }: Fea
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isExecuting, setIsExecuting] = useState(false);
   const [showExecuteModal, setShowExecuteModal] = useState(false);
-  const [executeInput, setExecuteInput] = useState(DEFAULT_FORM_STATE.executeInput!);
+  // Start from the feature's own declared input, not a fixed example.
+  const [executeInput, setExecuteInput] = useState(() => featureInputSampleJson(feature.input));
   const [statusFilter, setStatusFilter] = useState<RunStatus | 'all'>(DEFAULT_FORM_STATE.statusFilter);
   const [searchQuery, setSearchQuery] = useState(DEFAULT_FORM_STATE.searchQuery);
   const [timeRange, setTimeRange] = useState<'1h' | '24h' | '7d' | '30d' | 'all'>(DEFAULT_FORM_STATE.timeRange);
@@ -243,7 +257,8 @@ export default function FeatureExplorerTab({ tabId, feature = {}, product }: Fea
       if (form.timeRange != null) setTimeRange(form.timeRange);
       if (form.listViewMode != null) setListViewMode(form.listViewMode);
       if (form.viewMode != null) setViewMode(form.viewMode);
-      if (form.executeInput != null) setExecuteInput(form.executeInput);
+      // Ignore the old hardcoded payload that earlier versions saved into every tab's state.
+      if (form.executeInput != null && form.executeInput !== LEGACY_HARDCODED_FEATURE_INPUT) setExecuteInput(form.executeInput);
       if (form.isSidebarCollapsed != null) setIsSidebarCollapsed(form.isSidebarCollapsed);
     }
     hasRestoredRef.current = true;
@@ -488,16 +503,52 @@ export default function FeatureExplorerTab({ tabId, feature = {}, product }: Fea
   };
 
   const handleExecuteFeature = async () => {
-    setIsExecuting(true);
+    let input: Record<string, unknown>;
     try {
-      JSON.parse(executeInput);
-      await new Promise((r) => setTimeout(r, 1200));
-      toast.success('Feature triggered successfully');
-      setShowExecuteModal(false);
+      const parsed = JSON.parse(executeInput);
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+        toast.error('Input must be a JSON object');
+        return;
+      }
+      input = parsed;
     } catch {
       toast.error('Invalid JSON input');
+      return;
+    }
+    if (!proxy) {
+      toast.error('Sign in to a workspace to run features');
+      return;
+    }
+    if (!productTag || !featureTag) {
+      toast.error('This feature is missing its product or tag');
+      return;
+    }
+
+    setIsExecuting(true);
+    try {
+      await proxy.product.init(productTag);
+      const result = await proxy.feature.execute<{
+        status?: string;
+        error?: string;
+        failed_step?: string;
+        execution_time?: number;
+      }>({ product: productTag, env: envSlug, tag: featureTag, input });
+
+      const status = result?.status ?? 'completed';
+      if (status === 'completed') {
+        const took = typeof result?.execution_time === 'number' ? ` in ${result.execution_time} ms` : '';
+        toast.success(`Feature ran${took}`);
+      } else {
+        const where = result?.failed_step ? ` at step ${result.failed_step}` : '';
+        toast.error(`Feature ${status.replace('_', ' ')}${where}${result?.error ? `: ${result.error}` : ''}`);
+      }
+      setShowExecuteModal(false);
+    } catch (err) {
+      toast.error(extractSdkProxyErrorMessage(err, 'Could not run the feature'));
     } finally {
       setIsExecuting(false);
+      // Show the new run (successful or not) in the runs list.
+      void refetch();
     }
   };
 
@@ -778,7 +829,7 @@ export default function FeatureExplorerTab({ tabId, feature = {}, product }: Fea
           <div className="px-6 py-5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-xl bg-primary flex items-center justify-center">
+                <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-primary to-primary/80 flex items-center justify-center shadow-lg shadow-primary/20">
                   <Activity className="h-6 w-6 text-white" />
                 </div>
                 <div>
@@ -811,7 +862,7 @@ export default function FeatureExplorerTab({ tabId, feature = {}, product }: Fea
                 <Button
                   size="sm"
                   onClick={() => setShowExecuteModal(true)}
-                  className="bg-primary text-white hover:bg-primary/90"
+                  className="bg-gradient-to-r from-primary to-primary/80 hover:from-primary/90 hover:to-primary/70 text-white shadow-lg shadow-primary/25"
                 >
                   <Play className="h-4 w-4 mr-2" />
                   Run Feature
@@ -834,57 +885,42 @@ export default function FeatureExplorerTab({ tabId, feature = {}, product }: Fea
           </div>
         ) : viewMode === 'overview' ? (
             /* Overview Content */
-            <div className="flex-1 overflow-auto p-6">
-              {/* 7-Day Activity Stats - Session Dashboard Style */}
-              <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-3 mb-6">
-                {/* Total Executions (7 days) */}
-                <ResourceMetricCard
-                  label={<>Executions (7 days)</>}
-                  value={<>{metrics.weeklyStats.executions.toLocaleString()}</>}
-                  icon={<Activity className="h-4 w-4" />}
-                  valueClassName="text-2xl font-bold text-grey mb-1"
-                />
-
-                {/* Successful Runs */}
-                <ResourceMetricCard
-                  label={<>Successful (7 days)</>}
-                  value={<>{metrics.weeklyStats.successful.toLocaleString()}</>}
-                  icon={<CheckCircle className="h-4 w-4" />}
-                  valueClassName="text-2xl font-bold text-green mb-1"
-                />
-
-                {/* Failed Runs */}
-                <ResourceMetricCard
-                  label={<>Failed (7 days)</>}
-                  value={<>{metrics.weeklyStats.failed.toLocaleString()}</>}
-                  icon={<XCircle className="h-4 w-4" />}
-                  valueClassName="text-2xl font-bold text-red mb-1"
-                />
-
-                {/* Avg Duration */}
-                <ResourceMetricCard
-                  label={<>Avg Duration</>}
-                  value={<>{formatDuration(metrics.weeklyStats.avgDuration7d)}</>}
-                  icon={<Timer className="h-4 w-4" />}
-                  valueClassName="text-2xl font-bold text-grey mb-1"
-                />
-
-                {/* P95 Latency */}
-                <ResourceMetricCard
-                  label={<>P95 Latency</>}
-                  value={<>{formatDuration(metrics.weeklyStats.p95_7d)}</>}
-                  icon={<BarChart3 className="h-4 w-4" />}
-                  valueClassName="text-2xl font-bold text-grey mb-1"
-                />
-
-                {/* Throughput */}
-                <ResourceMetricCard
-                  label={<>Avg Throughput</>}
-                  value={<>{metrics.weeklyStats.throughput}/hr</>}
-                  icon={<Zap className="h-4 w-4" />}
-                  valueClassName="text-2xl font-bold text-grey mb-1"
-                />
-              </div>
+            <div className="flex-1 overflow-auto p-6 space-y-4 text-grey">
+              <Panel
+                title="Feature performance"
+                description={`Runs of ${featureName} · ${envSlug} · ${TIME_RANGE_LABELS[timeRange]}`}
+              >
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                  <StatTile label="Runs" value={metrics.total.toLocaleString()} hint={`${metrics.weeklyStats.throughput}/hr average over 7 days`} />
+                  <StatTile
+                    label="Success rate"
+                    value={metrics.total - metrics.running > 0 ? `${metrics.successRate.toFixed(1)}%` : '—'}
+                    hint={`${metrics.completed.toLocaleString()} succeeded`}
+                    tone={metrics.total - metrics.running === 0 ? 'neutral' : metrics.successRate >= 95 ? 'good' : metrics.successRate >= 80 ? 'warn' : 'bad'}
+                  />
+                  <StatTile
+                    label="Failed runs"
+                    value={(metrics.failed + metrics.timeout).toLocaleString()}
+                    hint={metrics.timeout ? `${metrics.timeout} timed out` : 'Failed or timed out'}
+                    tone={metrics.failed + metrics.timeout ? 'bad' : 'neutral'}
+                  />
+                  <StatTile label="Running now" value={metrics.running.toLocaleString()} hint={metrics.cancelled ? `${metrics.cancelled} cancelled` : 'In progress'} />
+                  <StatTile label="p50 duration" value={metrics.completed ? formatDuration(metrics.p50) : '—'} />
+                  <StatTile label="p95 duration" value={metrics.completed ? formatDuration(metrics.p95) : '—'} />
+                  <StatTile label="p99 duration" value={metrics.completed ? formatDuration(metrics.p99) : '—'} />
+                  <StatTile label="Average duration" value={metrics.completed ? formatDuration(metrics.avgDuration) : '—'} hint={`7-day p95 ${formatDuration(metrics.weeklyStats.p95_7d)}`} />
+                </div>
+                <p className="mt-4 text-xs text-grey-600">
+                  Last 7 days: {metrics.weeklyStats.executions.toLocaleString()} runs, {metrics.weeklyStats.successful.toLocaleString()} succeeded, {metrics.weeklyStats.failed.toLocaleString()} failed · average {formatDuration(metrics.weeklyStats.avgDuration7d)}.
+                </p>
+                {metrics.total === 0 && (
+                  <div className="py-8 text-center">
+                    <Activity className="h-6 w-6 mx-auto text-grey-600 mb-2" />
+                    <p className="text-sm text-grey">No runs recorded in this period.</p>
+                    <p className="text-xs text-grey-600 mt-1">Try a longer period, or run the feature.</p>
+                  </div>
+                )}
+              </Panel>
 
               <ActivityTimelinePanel
                 title="Activity timeline"
@@ -893,150 +929,59 @@ export default function FeatureExplorerTab({ tabId, feature = {}, product }: Fea
                 componentTag={featureTag}
                 countLabel="executions"
                 enabled={!!productTag && !!featureTag}
-                className="mb-6"
               />
 
-              {/* Current Session Metrics Dashboard */}
-              <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-6 mb-6">
-                {/* Total Runs */}
-                <ResourceMetricCard
-                  label={<>Total Runs</>}
-                  value={<>{metrics.total}</>}
-                  icon={<LayoutGrid className="h-4 w-4" />}
-                  valueClassName="text-2xl font-bold text-grey"
-                >
-                  <div className="mt-2 h-8">
-                    <Sparkline data={metrics.sparklineData} color="#0846A6" />
-                  </div>
-                </ResourceMetricCard>
-
-                {/* Success Rate */}
-                <ResourceMetricCard
-                  label={<>Success Rate</>}
-                  value={<>
-                    {metrics.successRate.toFixed(1)}%
-                  </>}
-                  icon={<CheckCircle className="h-4 w-4" />}
-                  valueClassName={cn(
-                    'text-2xl font-bold',
-                    metrics.successRate >= 95 ? 'text-green' :
-                    metrics.successRate >= 80 ? 'text-yellow' :
-                    'text-red'
-                  )}
-                >
-                  <p className="text-xs text-grey-600 mt-2">{metrics.completed} succeeded</p>
-                </ResourceMetricCard>
-
-                {/* Active */}
-                <ResourceMetricCard
-                  label={<>Active</>}
-                  value={<>{metrics.running}</>}
-                  icon={<Loader2 className="h-4 w-4" />}
-                  valueClassName="text-2xl font-bold text-primary"
-                >
-                  <p className="text-xs text-grey-600 mt-2">currently running</p>
-                </ResourceMetricCard>
-
-                {/* Errors */}
-                <ResourceMetricCard
-                  label={<>Errors</>}
-                  value={<>{metrics.failed + metrics.timeout}</>}
-                  icon={<AlertCircle className="h-4 w-4" />}
-                  valueClassName="text-2xl font-bold text-red"
-                >
-                  <div className="mt-2 h-8">
-                    <Sparkline data={metrics.errorSparkline} color="#DC3444" />
-                  </div>
-                </ResourceMetricCard>
-
-                {/* Avg Duration */}
-                <ResourceMetricCard
-                  label={<>Avg Duration</>}
-                  value={<>{formatDuration(metrics.avgDuration)}</>}
-                  icon={<Timer className="h-4 w-4" />}
-                  valueClassName="text-2xl font-bold text-grey"
-                >
-                  <p className="text-xs text-grey-600 mt-2">p50: {formatDuration(metrics.p50)}</p>
-                </ResourceMetricCard>
-
-                {/* P99 Latency */}
-                <ResourceMetricCard
-                  label={<>P99 Latency</>}
-                  value={<>{formatDuration(metrics.p99)}</>}
-                  icon={<TrendingUp className="h-4 w-4" />}
-                  valueClassName="text-2xl font-bold text-grey"
-                >
-                  <p className="text-xs text-grey-600 mt-2">p95: {formatDuration(metrics.p95)}</p>
-                </ResourceMetricCard>
-              </div>
-
-              {/* Breakdown Charts */}
-              <div className="grid grid-cols-2 gap-4 mb-6">
-                {/* By Trigger */}
-                <div className="bg-white rounded-lg p-5 border border-border shadow-sm">
-                  <h3 className="text-sm font-semibold text-grey mb-4">Runs by Trigger</h3>
-                  <div className="space-y-3">
-                    {[
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                {[
+                  {
+                    title: 'Runs by trigger',
+                    rows: [
                       { label: 'Manual', count: runs.filter(r => r.triggeredBy === 'manual').length, color: 'bg-primary' },
                       { label: 'API', count: runs.filter(r => r.triggeredBy === 'api').length, color: 'bg-grey-500' },
                       { label: 'Webhook', count: runs.filter(r => r.triggeredBy === 'webhook').length, color: 'bg-green' },
                       { label: 'Schedule', count: runs.filter(r => r.triggeredBy === 'schedule').length, color: 'bg-blue' },
                       { label: 'Event', count: runs.filter(r => r.triggeredBy === 'event').length, color: 'bg-yellow' },
-                    ].map((item) => (
-                      <div key={item.label} className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <div className={cn('w-3 h-3 rounded-full', item.color)} />
-                          <span className="text-sm text-grey">{item.label}</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-medium text-grey">{item.count} runs</span>
-                          <div className="w-24 h-2 bg-grey-100 rounded-full overflow-hidden">
-                            <div
-                              className={cn('h-full rounded-full', item.color)}
-                              style={{ width: `${(item.count / metrics.total) * 100}%` }}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* By Status */}
-                <div className="bg-white rounded-lg p-5 border border-border shadow-sm">
-                  <h3 className="text-sm font-semibold text-grey mb-4">Runs by Status</h3>
-                  <div className="space-y-3">
-                    {[
+                    ],
+                  },
+                  {
+                    title: 'Runs by status',
+                    rows: [
                       { label: 'Completed', count: metrics.completed, color: 'bg-green' },
                       { label: 'Failed', count: metrics.failed, color: 'bg-red' },
                       { label: 'Running', count: metrics.running, color: 'bg-primary' },
                       { label: 'Cancelled', count: metrics.cancelled, color: 'bg-orange' },
                       { label: 'Timeout', count: metrics.timeout, color: 'bg-yellow' },
-                    ].map((item) => (
-                      <div key={item.label} className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <div className={cn('w-3 h-3 rounded-full', item.color)} />
-                          <span className="text-sm text-grey">{item.label}</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-medium text-grey">{item.count} runs</span>
-                          <div className="w-24 h-2 bg-grey-100 rounded-full overflow-hidden">
-                            <div
-                              className={cn('h-full rounded-full', item.color)}
-                              style={{ width: `${(item.count / metrics.total) * 100}%` }}
-                            />
+                    ],
+                  },
+                ].map((group) => (
+                  <Panel key={group.title} title={group.title}>
+                    <div className="space-y-3">
+                      {group.rows.map((item) => (
+                        <div key={item.label} className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <div className={cn('w-3 h-3 rounded-full', item.color)} />
+                            <span className="text-sm text-grey">{item.label}</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-medium text-grey">{item.count.toLocaleString()} runs</span>
+                            <div className="w-24 h-2 bg-grey-100 rounded-full overflow-hidden">
+                              <div
+                                className={cn('h-full rounded-full', item.color)}
+                                style={{ width: `${metrics.total ? (item.count / metrics.total) * 100 : 0}%` }}
+                              />
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                      ))}
+                    </div>
+                  </Panel>
+                ))}
               </div>
 
-              {/* Recent Runs */}
-              <div className="bg-white rounded-xl border border-grey-400 shadow-sm">
-                <div className="px-5 py-4 border-b border-border flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-grey">Recent Runs</h3>
+              <Panel
+                title="Recent runs"
+                flush
+                action={
                   <Button
                     variant="ghost"
                     size="sm"
@@ -1046,36 +991,41 @@ export default function FeatureExplorerTab({ tabId, feature = {}, product }: Fea
                     }}
                     className="text-primary hover:text-primary/80 text-xs"
                   >
-                    View All Runs
+                    View all runs
                     <ChevronRight className="h-3 w-3 ml-1" />
                   </Button>
-                </div>
-                <div className="divide-y divide-border">
-                  {runs.slice(0, 5).map((run) => {
-                    const statusConfig = getStatusConfig(run.status);
-                    const completedSteps = run.steps.filter(s => s.status === 'completed').length;
-                    return (
-                      <div
-                        key={run.id}
-                        className="px-5 py-3 flex items-center justify-between hover:bg-background-secondary transition-colors cursor-pointer"
-                        onClick={() => handleOpenRun(run)}
-                      >
-                        <div className="flex items-center gap-3">
-                          <div className={cn('w-2 h-2 rounded-full', statusConfig.dotColor)} />
-                          <div>
-                            <p className="text-sm font-medium text-grey">{formatTime(run.startedAt, false)}</p>
-                            <p className="text-xs text-grey-600 font-mono truncate max-w-[200px]" title={run.id}>{shortProcessId(run.id)}</p>
+                }
+              >
+                {runs.length === 0 ? (
+                  <p className="px-5 py-6 text-sm text-grey-600">No runs yet.</p>
+                ) : (
+                  <div className="divide-y divide-border">
+                    {runs.slice(0, 5).map((run) => {
+                      const statusConfig = getStatusConfig(run.status);
+                      const completedSteps = run.steps.filter(s => s.status === 'completed').length;
+                      return (
+                        <div
+                          key={run.id}
+                          className="px-5 py-3 flex items-center justify-between hover:bg-background-secondary transition-colors cursor-pointer"
+                          onClick={() => handleOpenRun(run)}
+                        >
+                          <div className="flex items-center gap-3">
+                            <div className={cn('w-2 h-2 rounded-full', statusConfig.dotColor)} />
+                            <div>
+                              <p className="text-sm font-medium text-grey">{formatTime(run.startedAt, false)}</p>
+                              <p className="text-xs text-grey-600 font-mono truncate max-w-[200px]" title={run.id}>{shortProcessId(run.id)}</p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-4">
+                            <span className="text-xs text-grey-600">{completedSteps}/{run.steps.length} steps</span>
+                            <span className="text-xs text-grey-600">{run.duration != null ? formatDuration(run.duration) : statusConfig.label ?? run.status}</span>
                           </div>
                         </div>
-                        <div className="flex items-center gap-4">
-                          <span className="text-xs text-grey-600">{completedSteps}/{run.steps.length} steps</span>
-                          <span className="text-xs text-grey-600">{formatTime(run.startedAt)}</span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </Panel>
             </div>
           ) : (
             /* Runs List View */
@@ -1115,7 +1065,7 @@ export default function FeatureExplorerTab({ tabId, feature = {}, product }: Fea
 
               {/* Table */}
               <div className="flex-1 overflow-auto p-4">
-                <div className="bg-white rounded-xl border border-grey-400 h-full overflow-auto">
+                <div className="bg-white rounded-lg border border-border h-full overflow-auto">
                   {/* Table header */}
               <div className="sticky top-0 z-10 bg-background-secondary border-b border-border">
                 <div className="grid grid-cols-[1fr,120px,140px,120px,100px,180px,40px] gap-4 px-6 py-3 text-xs font-medium text-grey-600 uppercase tracking-wider">
@@ -1286,12 +1236,12 @@ export default function FeatureExplorerTab({ tabId, feature = {}, product }: Fea
             <Button
               onClick={handleExecuteFeature}
               disabled={isExecuting}
-              className="bg-primary text-white hover:bg-primary/90"
+              className="bg-gradient-to-r from-primary to-primary/80 hover:from-primary/90 hover:to-primary/70 text-white"
             >
               {isExecuting ? (
                 <>
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  Triggering...
+                  Running...
                 </>
               ) : (
                 <>

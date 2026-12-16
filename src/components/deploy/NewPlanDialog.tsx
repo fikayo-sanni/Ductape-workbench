@@ -37,6 +37,7 @@ export default function NewPlanDialog({
   const [subnet, setSubnet] = useState('');
   const [awsSubnets, setAwsSubnets] = useState('');
   const [awsGroups, setAwsGroups] = useState('');
+  const [access, setAccess] = useState('default');
   const [traffic, setTraffic] = useState('10');
   const [problem, setProblem] = useState<string | undefined>();
 
@@ -67,7 +68,9 @@ export default function NewPlanDialog({
   const awsVpcEgress = supportsAwsEgress && (awsSubnets.trim() || awsGroups.trim())
     ? { subnetIds: splitIds(awsSubnets), securityGroupIds: splitIds(awsGroups) }
     : undefined;
-  const planInput = { product: productTag, release, env, target, region, trafficPercent: traffic, vpcEgress, awsVpcEgress };
+  const supportsPublicAccess = release?.kind === 'service' && ['cloud_run', 'azure_container_apps', 'aws_lambda'].includes(target?.targetKind ?? '');
+  const publicAccess = supportsPublicAccess && access !== 'default' ? access === 'public' : undefined;
+  const planInput = { publicAccess, product: productTag, release, env, target, region, trafficPercent: traffic, vpcEgress, awsVpcEgress };
 
   const create = useMutation({
     mutationFn: () => createPlan(auth, buildNewPlanRequest(planInput)),
@@ -94,6 +97,15 @@ export default function NewPlanDialog({
         </DialogHeader>
         {!gate.enabled ? <Note tone="info">{gate.reason}</Note> : null}
         <div className="space-y-3">
+          {supportsPublicAccess ? (
+            <Field label="Invocation access" htmlFor="plan-public-access" hint="Public access applies to the entire service and requires human approval.">
+              <NativeSelect id="plan-public-access" value={access} onChange={event => setAccess(event.target.value)} disabled={!gate.enabled}>
+                <option value="default">Keep provider setting</option>
+                <option value="iam">Require provider authentication</option>
+                <option value="public">Allow public access</option>
+              </NativeSelect>
+            </Field>
+          ) : null}
           <Field label="Release" htmlFor="plan-release" hint={releases.data && releases.data.length === 0 ? 'No releases are registered for this product yet. Build one first.' : undefined}>
             <NativeSelect id="plan-release" value={releaseHash} onChange={(event) => setReleaseHash(event.target.value)} disabled={!gate.enabled}>
               <option value="">Choose a release</option>
@@ -114,12 +126,19 @@ export default function NewPlanDialog({
             </NativeSelect>
           </Field>
           <Field label="Cloud connection" htmlFor="plan-connection" hint={target && !target.enabled ? target.reason : undefined}>
-            <NativeSelect id="plan-connection" value={targetKey} onChange={(event) => { setTargetKey(event.target.value); setSelectedRegion(''); setProvision(false); }} disabled={!gate.enabled}>
+            <NativeSelect id="plan-connection" value={targetKey} onChange={(event) => { setTargetKey(event.target.value); setSelectedRegion(''); setProvision(false); if (targets.find(option => option.key === event.target.value)?.provider === 'configured') setTraffic('100'); }} disabled={!gate.enabled}>
               <option value="">Choose a connection</option>
               {targets.map((t) => <option key={t.key} value={t.key}>{t.label}{t.enabled ? '' : ' - unavailable'}</option>)}
+              {caps.data?.plannedTargets?.length ? (
+                <optgroup label="Planned targets" disabled>
+                  {caps.data.plannedTargets.map((t) => (
+                    <option key={t.kind} value={`planned:${t.kind}`}>{t.label}</option>
+                  ))}
+                </optgroup>
+              ) : null}
             </NativeSelect>
           </Field>
-          {provider !== 'cloudflare' ? (
+          {provider !== 'cloudflare' && provider !== 'configured' ? (
             <Field label="Region" htmlFor="plan-region" hint={target ? undefined : 'Choose a cloud connection first.'}>
               <NativeSelect id="plan-region" value={region} onChange={(event) => setSelectedRegion(event.target.value)} disabled={!gate.enabled || !target}>
                 <option value="" disabled>Choose a region</option>
@@ -156,7 +175,7 @@ export default function NewPlanDialog({
               </Field>
             </>
           ) : null}
-          <TrafficPicker value={traffic} onChange={setTraffic} />
+          {provider === 'configured' ? <Note tone="info">This target sends 100% of traffic to the release after apply.</Note> : <TrafficPicker value={traffic} onChange={setTraffic} />}
         </div>
         {problem ? <Note tone="bad">{problem}</Note> : null}
         <DialogFooter>
