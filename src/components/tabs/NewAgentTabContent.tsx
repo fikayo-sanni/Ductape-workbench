@@ -87,7 +87,7 @@ export default function NewAgentTabContent({ tabId, data }: NewAgentTabContentPr
   // Model selection (either a saved product model or inline provider/model)
   const [selectedModelTag, setSelectedModelTag] = useState<string>(CUSTOM_CONFIG_OPTION);
   const [provider, setProvider] = useState<LLMProvider>('anthropic');
-  const [modelId, setModelId] = useState('claude-sonnet-4-20250514');
+  const [modelId, setModelId] = useState('claude-sonnet-5-5');
   const [temperature, setTemperature] = useState<number>(0.7);
   const [maxTokens, setMaxTokens] = useState<string>('');
   const [apiKeyRef, setApiKeyRef] = useState<string>('');
@@ -418,7 +418,7 @@ export default function NewAgentTabContent({ tabId, data }: NewAgentTabContentPr
                   setModelId(e.target.value);
                 }}
                 list="new-agent-model-presets"
-                placeholder="e.g., claude-sonnet-4-20250514"
+                placeholder="e.g., claude-sonnet-5-5"
                 className={cn('mt-1.5 font-mono text-sm', errors.model && 'border-red')}
               />
               <datalist id="new-agent-model-presets">

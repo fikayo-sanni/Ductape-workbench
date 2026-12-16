@@ -41,43 +41,59 @@ export const LLM_PROVIDERS: { value: LLMProvider; label: string; models: string[
     value: 'anthropic',
     label: 'Anthropic',
     models: [
-      'claude-opus-4-20250514',
+      'claude-opus-5-5',
+      'claude-sonnet-5-5',
+      'claude-haiku-5-5',
+      'claude-opus-4-8',
+      'claude-opus-4-6',
+      'claude-sonnet-4-6',
+      'claude-haiku-4-5',
       'claude-sonnet-4-20250514',
-      'claude-3-7-sonnet-20250219',
-      'claude-3-5-sonnet-20241022',
-      'claude-3-5-haiku-20241022',
     ],
   },
   {
     value: 'openai',
     label: 'OpenAI',
     models: [
+      'gpt-6.3-astra',
+      'gpt-6.2-sol',
+      'gpt-6.1-terra',
+      'gpt-6-luna',
+      'gpt-5.3-codex',
+      'gpt-5',
+      'gpt-5-mini',
+      'gpt-5-nano',
       'gpt-4.1',
       'gpt-4.1-mini',
-      'gpt-4o',
-      'gpt-4o-mini',
-      'o3-mini',
-      'gpt-4-turbo',
     ],
   },
   {
     value: 'google',
     label: 'Google',
     models: [
+      'gemini-4-carbon',
+      'gemini-4-argon',
+      'gemini-4-hydrogen',
+      'gemini-4-neon',
+      'gemini-3.8-flash',
+      'gemini-3.1-pro-preview',
+      'gemini-3.1-flash-lite',
       'gemini-2.5-pro',
       'gemini-2.5-flash',
-      'gemini-2.0-flash',
-      'gemini-1.5-pro',
-      'gemini-1.5-flash',
+      'gemini-2.5-flash-lite',
     ],
   },
   {
     value: 'cohere',
     label: 'Cohere',
     models: [
+      'command-a-plus-05-2026',
       'command-a-03-2025',
-      'command-r-plus',
-      'command-r',
+      'command-a-reasoning-08-2025',
+      'command-a-vision-07-2025',
+      'command-r-plus-08-2024',
+      'command-r-08-2024',
+      'command-r7b-12-2024',
     ],
   },
   {
@@ -149,7 +165,7 @@ export default function NewModelTabContent({
   const [tagTouched, setTagTouched] = useState(false);
   const [description, setDescription] = useState('');
   const [provider, setProvider] = useState<LLMProvider>('anthropic');
-  const [model, setModel] = useState('claude-sonnet-4-20250514');
+  const [model, setModel] = useState('claude-sonnet-5-5');
   const [customModel, setCustomModel] = useState('');
   const [useCustomModelId, setUseCustomModelId] = useState(false);
   const [temperature, setTemperature] = useState(0.7);
