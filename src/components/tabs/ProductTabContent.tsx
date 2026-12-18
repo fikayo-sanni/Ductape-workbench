@@ -72,6 +72,7 @@ import InlineDatabaseForm from '@/components/forms/InlineDatabaseForm';
 import InlineStorageForm from '@/components/forms/InlineStorageForm';
 import NewModelTabContent from '@/components/tabs/NewModelTabContent';
 import NewAgentTabContent from '@/components/tabs/NewAgentTabContent';
+import CategoryPerformanceBanner, { type AssetCategoryKey } from '@/components/performance/CategoryPerformanceBanner';
 import InlineSessionForm from '@/components/forms/InlineSessionForm';
 import InlineCacheForm from '@/components/forms/InlineCacheForm';
 import InlineMessageBrokerForm from '@/components/forms/InlineMessageBrokerForm';
@@ -2245,6 +2246,34 @@ export default function ProductTabContent({
             )
           ) : filteredResources.length > 0 ? (
             <>
+              {/* Consistent Performance Graph + Needs Attention banner above every asset list */}
+              {category.id !== 'environments' && (
+                <CategoryPerformanceBanner
+                  category={category.id as AssetCategoryKey}
+                  categoryLabel={category.label}
+                  productTag={product?.tag}
+                  productEnvs={product?.envs || []}
+                  resources={resources}
+                  onSelectTag={(tag) => {
+                    const match = resources.find(
+                      (r) =>
+                        r?.tag === tag ||
+                        r?.app_tag === tag ||
+                        r?.name === tag,
+                    );
+                    if (match) {
+                      handleOpenComponent(
+                        match,
+                        match._resourceType || category.componentType,
+                      );
+                    } else {
+                      setSearchQuery(tag);
+                    }
+                  }}
+                  className="mb-5"
+                />
+              )}
+
               {/* Results count when searching - Responsive */}
               {searchQuery && (
                 <p className="text-xs sm:text-sm text-grey-600 mb-3 sm:mb-4">

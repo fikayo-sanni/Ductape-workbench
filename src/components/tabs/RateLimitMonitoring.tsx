@@ -10,6 +10,7 @@ import { describePolicy, describeStrategy, describeWindow } from '@/utils/rateLi
 import { useResilienceProxy } from '@/hooks/useResilienceProxy';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import CategoryPerformanceBanner from '@/components/performance/CategoryPerformanceBanner';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import RateLimitFormDialog, { type RateLimitDialogMode } from './RateLimitFormDialog';
@@ -203,6 +204,15 @@ export default function RateLimitMonitoring({ product, onRefresh }: { product: a
         />
       ) : (
         <>
+          <CategoryPerformanceBanner
+            category="rateLimits"
+            categoryLabel="Rate Limits"
+            productTag={product?.tag}
+            productEnvs={product?.envs || []}
+            resources={stored}
+            className="mb-5"
+          />
+
           {summary.total > 0 ? (
           <Panel
             title="Overview"

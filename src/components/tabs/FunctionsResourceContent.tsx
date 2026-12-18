@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Braces, Clock3, RefreshCw, Repeat2, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import CategoryPerformanceBanner from '@/components/performance/CategoryPerformanceBanner';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/store/useAuth';
@@ -237,18 +238,35 @@ export default function FunctionsResourceContent({ product, onRefresh }: { produ
             </Button>
           }
         />
-      ) : layout === 'list' ? (
-        <div className="divide-y divide-grey-300 overflow-hidden rounded-lg border border-grey-400 bg-white">
-          {filtered.map((fn: FunctionView) => (
-            <FunctionRow key={fn.tag} fn={fn} traffic={traffic} onOpen={() => setSelectedTag(fn.tag)} />
-          ))}
-        </div>
       ) : (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 md:gap-5 lg:grid-cols-3">
-          {filtered.map((fn: FunctionView) => (
-            <FunctionCard key={fn.tag} fn={fn} traffic={traffic} onOpen={() => setSelectedTag(fn.tag)} />
-          ))}
-        </div>
+        <>
+          <CategoryPerformanceBanner
+            category="functions"
+            categoryLabel="Functions"
+            productTag={product?.tag}
+            productEnvs={product?.envs || []}
+            resources={functions}
+            onSelectTag={(tag) => {
+              const found = functions.find((f: FunctionView) => f.tag === tag || f.name === tag);
+              if (found) setSelectedTag(found.tag);
+              else setSearch(tag);
+            }}
+            className="mb-5"
+          />
+          {layout === 'list' ? (
+            <div className="divide-y divide-grey-300 overflow-hidden rounded-lg border border-grey-400 bg-white">
+              {filtered.map((fn: FunctionView) => (
+                <FunctionRow key={fn.tag} fn={fn} traffic={traffic} onOpen={() => setSelectedTag(fn.tag)} />
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 md:gap-5 lg:grid-cols-3">
+              {filtered.map((fn: FunctionView) => (
+                <FunctionCard key={fn.tag} fn={fn} traffic={traffic} onOpen={() => setSelectedTag(fn.tag)} />
+              ))}
+            </div>
+          )}
+        </>
       )}
     </SectionPage>
   );
