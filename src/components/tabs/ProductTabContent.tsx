@@ -2428,6 +2428,21 @@ export default function ProductTabContent({
           predicate: (query) => ['products', 'workspace-products'].includes(String(query.queryKey[0])),
         });
       }}
+      onEditDetails={async ({ name, description, url }) => {
+        await productServices.updateProductDetails({
+          product_id: product!._id,
+          name,
+          description,
+          url,
+          workspace_id: currentWorkspaceId || '',
+          user_id: user?._id || '',
+          public_key: user?.public_key || '',
+        });
+        await refetch();
+        void queryClient.invalidateQueries({
+          predicate: (query) => ['products', 'workspace-products'].includes(String(query.queryKey[0])),
+        });
+      }}
     />
   );
 

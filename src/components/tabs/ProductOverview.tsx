@@ -9,9 +9,11 @@ import {
   ChevronRight,
   Clock3,
   Database,
+  ExternalLink,
   Gauge,
   GitBranch,
   HeartPulse,
+  Pencil,
   Plus,
   RefreshCw,
   Rocket,
@@ -23,6 +25,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { Button } from '@/components/ui/button';
 import { MarkdownViewer } from '@/components/ui/markdown-editor';
 import LogoEditor from '@/components/LogoEditor';
+import EditEntityDetailsDialog from '@/components/modals/EditEntityDetailsDialog';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/store/useAuth';
 import { fetchProductObservability } from '@/services/logsServices';
@@ -86,6 +89,8 @@ interface Props {
   onDeleteProduct: () => void;
   /** Saves a new logo URL for the product; '' removes it. */
   onLogoChange: (logo: string) => Promise<void>;
+  /** Saves edited product name, description, and optional URL (tag is immutable). */
+  onEditDetails?: (values: { name: string; description: string; url: string }) => Promise<void>;
 }
 
 const PERIODS = [
@@ -137,9 +142,11 @@ export default function ProductOverview({
   onEditEnvironment,
   onDeleteProduct,
   onLogoChange,
+  onEditDetails,
 }: Props) {
   const { user, currentWorkspaceId } = useAuth();
   const [periodId, setPeriodId] = useState<PeriodId>('24h');
+  const [showEditDetails, setShowEditDetails] = useState(false);
   const period = PERIODS.find(item => item.id === periodId) ?? PERIODS[0];
   const enabled = Boolean(currentWorkspaceId && user?._id && user?.public_key && product?._id && product?.tag);
 
@@ -244,8 +251,33 @@ export default function ProductOverview({
                 <div className="flex flex-wrap items-center gap-2">
                   <h1 className="break-words text-xl font-bold text-grey sm:text-2xl">{product?.name}</h1>
                   {product?.status ? <Pill tone={product.status === 'active' ? 'good' : 'neutral'} className="capitalize">{product.status}</Pill> : null}
+                  {onEditDetails ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 gap-1 px-2 text-xs text-grey-600 hover:text-grey"
+                      onClick={() => setShowEditDetails(true)}
+                      title="Edit product name, description, or URL"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      Edit
+                    </Button>
+                  ) : null}
                 </div>
-                <code className="mt-1 inline-block break-all rounded bg-grey-100 px-1.5 py-0.5 font-mono text-xs text-grey-600">{product?.tag}</code>
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <code className="inline-block break-all rounded bg-grey-100 px-1.5 py-0.5 font-mono text-xs text-grey-600">{product?.tag}</code>
+                  {product?.url ? (
+                    <a
+                      href={product.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs text-primary hover:underline break-all"
+                    >
+                      <ExternalLink className="h-3 w-3 shrink-0" />
+                      {product.url}
+                    </a>
+                  ) : null}
+                </div>
                 {product?.description ? (
                   <div className="mt-3 max-w-2xl text-sm text-grey-600">
                     <MarkdownViewer content={product.description} />
@@ -288,6 +320,19 @@ export default function ProductOverview({
             </div>
           </div>
         </section>
+
+        {onEditDetails ? (
+          <EditEntityDetailsDialog
+            open={showEditDetails}
+            onOpenChange={setShowEditDetails}
+            entityLabel="Product"
+            tag={product?.tag || ''}
+            initialName={product?.name || ''}
+            initialDescription={product?.description || ''}
+            initialUrl={product?.url || ''}
+            onSave={onEditDetails}
+          />
+        ) : null}
 
         {/* Setup checklist, until the product has the basics */}
         {stepsDone < steps.length ? (

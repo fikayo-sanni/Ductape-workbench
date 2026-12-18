@@ -37,6 +37,7 @@ import {
   ArrowLeft,
   Copy,
   Menu,
+  Pencil,
 } from 'lucide-react';
 import {Link} from 'react-router-dom';
 import {cn} from '@/lib/utils';
@@ -63,6 +64,7 @@ import {MarkdownViewer} from '@/components/ui/markdown-editor';
 import {IntegrationProvider} from '@/context/integration-context';
 import AppIntegrationModal from '@/components/marketplace/AppIntegrationModal';
 import AppCreatedModal from '@/components/modals/AppCreatedModal';
+import EditEntityDetailsDialog from '@/components/modals/EditEntityDetailsDialog';
 import CreateAppEnvironmentModal from '@/components/modals/CreateAppEnvironmentModal';
 import UpdateAppEnvironmentModal from '@/components/modals/UpdateAppEnvironmentModal';
 import CreateVariableModal from '@/components/modals/CreateVariableModal';
@@ -164,6 +166,7 @@ export default function AppTabContent({
     useState(false);
   const [showCreateFolderModal, setShowCreateFolderModal] = useState(false);
   const [showPublishModal, setShowPublishModal] = useState(false);
+  const [showEditAppModal, setShowEditAppModal] = useState(false);
   const [showDeleteAppModal, setShowDeleteAppModal] = useState(false);
   const [newFolderParentId, setNewFolderParentId] = useState<string | null>(
     null,
@@ -1532,11 +1535,41 @@ export default function AppTabContent({
                   </div>
                 )}
                 <div className="min-w-0">
-                  <h1 className="mb-1 break-words text-xl font-semibold tracking-tight text-grey sm:text-2xl">
-                    {isProductView
-                      ? `${currentApp?.app_name} in ${productDisplayName}`
-                      : currentApp?.app_name}
-                  </h1>
+                  <div className="mb-1 flex flex-wrap items-center gap-2">
+                    <h1 className="break-words text-xl font-semibold tracking-tight text-grey sm:text-2xl">
+                      {isProductView
+                        ? `${currentApp?.app_name} in ${productDisplayName}`
+                        : currentApp?.app_name}
+                    </h1>
+                    {!isProductView && currentApp?._id ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 gap-1 px-2 text-xs text-grey-600 hover:text-grey"
+                        onClick={() => setShowEditAppModal(true)}
+                        title="Edit app name, description, or URL"
+                      >
+                        <Pencil className="h-3 w-3" />
+                        Edit
+                      </Button>
+                    ) : null}
+                  </div>
+                  {currentApp?.description ? (
+                    <p className="mb-2 text-xs leading-relaxed text-grey-600 sm:text-sm">
+                      {currentApp.description}
+                    </p>
+                  ) : null}
+                  {((currentApp as any)?.url || (currentApp as any)?.website) ? (
+                    <a
+                      href={(currentApp as any)?.url || (currentApp as any)?.website}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mb-2 inline-flex items-center gap-1 text-xs text-primary hover:underline break-all"
+                    >
+                      <ExternalLink className="h-3 w-3 shrink-0" />
+                      {(currentApp as any)?.url || (currentApp as any)?.website}
+                    </a>
+                  ) : null}
                   <p className="mb-3 text-xs leading-relaxed text-grey/60 sm:text-sm">
                     {isProductView
                       ? 'Usage and performance for this app within the connected product.'
@@ -2693,6 +2726,37 @@ export default function AppTabContent({
           }}
         />
       )}
+
+      {!isProductView && currentApp?._id ? (
+        <EditEntityDetailsDialog
+          open={showEditAppModal}
+          onOpenChange={setShowEditAppModal}
+          entityLabel="App"
+          tag={currentApp.tag || ''}
+          initialName={currentApp.app_name || ''}
+          initialDescription={currentApp.description || ''}
+          initialUrl={(currentApp as any).url || (currentApp as any).website || ''}
+          onSave={async ({ name, description, url }) => {
+            await appServices.updateApp({
+              app_id: currentApp._id!,
+              user_id: user?._id || '',
+              public_key: user?.public_key || '',
+              component: 'app',
+              payload: {
+                app_name: name,
+                description,
+                url,
+                website: url,
+                workspace_id: currentWorkspaceId || '',
+              },
+            });
+            await refetch();
+            void queryClient.invalidateQueries({
+              predicate: (query) => ['apps', 'app'].includes(String(query.queryKey[0])),
+            });
+          }}
+        />
+      ) : null}
 
       {currentApp && (
         <DeleteAppModal
