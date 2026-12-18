@@ -8,7 +8,7 @@ import { StatusChip } from './WorkChips';
 
 type NodeData = { ref: string; title: string; status: WorkStatus; components: number; live: boolean };
 
-const EDGE: Record<string, string> = { done: 'border-green', blocked: 'border-orange', awaiting_approval: 'border-orange', claimed: 'border-primary', in_progress: 'border-primary', in_review: 'border-primary' };
+const EDGE: Record<string, string> = { done: 'border-green', blocked: 'border-orange', awaiting_approval: 'border-orange', paused: 'border-amber-500', claimed: 'border-primary', in_progress: 'border-primary', in_review: 'border-primary' };
 
 function WorkNode({ data }: NodeProps<Node<NodeData>>) {
   return (

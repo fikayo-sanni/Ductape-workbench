@@ -18,6 +18,7 @@ const STATUS_STYLE: Record<WorkStatus, string> = {
   ready: 'bg-blue-300 text-primary',
   claimed: 'bg-primary/10 text-primary',
   in_progress: 'bg-primary/10 text-primary',
+  paused: 'bg-amber-500/15 text-amber-700',
   in_review: 'bg-purple-500/10 text-purple-500',
   blocked: 'bg-orange/10 text-orange',
   awaiting_approval: 'bg-orange/10 text-orange',

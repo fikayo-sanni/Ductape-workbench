@@ -30,7 +30,11 @@ function Card({ item, holder, agents, meId, onOpen }: { item: IWorkItem; holder?
       data-testid={`work-card-${item.ref}`}
       className={cn(
         'w-full rounded-lg border bg-white p-3 text-left shadow-sm transition-all hover:border-primary/60 hover:shadow',
-        item.status === 'awaiting_approval' || item.status === 'blocked' ? 'border-orange/50' : 'border-grey-400',
+        item.status === 'awaiting_approval' || item.status === 'blocked'
+          ? 'border-orange/50'
+          : item.status === 'paused'
+            ? 'border-amber-500/60'
+            : 'border-grey-400',
       )}
     >
       <div className="mb-1.5 flex flex-wrap items-center gap-1.5">

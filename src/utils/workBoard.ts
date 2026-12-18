@@ -8,11 +8,26 @@ export type WorkStatus =
   | 'ready'
   | 'claimed'
   | 'in_progress'
+  | 'paused'
   | 'in_review'
   | 'blocked'
   | 'awaiting_approval'
   | 'done'
   | 'cancelled';
+
+export interface IWorkPauseInfo {
+  reason: string | null;
+  paused_at: string | null;
+  previous_status: WorkStatus | null;
+  user_id: string | null;
+  agent_id: string | null;
+  session_id: string | null;
+  client: string | null;
+  client_name: string | null;
+  model: string | null;
+  repo: string;
+  paths: string[];
+}
 
 export interface IWorkComponent {
   type: string;
@@ -67,6 +82,7 @@ export interface IWorkItem {
   env: string | null;
   parent_id: string | null;
   assignee: { type: 'user' | 'agent'; id: string } | null;
+  pause?: IWorkPauseInfo | null;
   labels: string[];
   paths: string[];
   components: IWorkComponent[];
@@ -136,7 +152,7 @@ export interface IColumn {
 export const COLUMNS: IColumn[] = [
   { id: 'backlog', label: 'Backlog', hint: 'Waiting on other work, or not planned yet', statuses: ['backlog'] },
   { id: 'ready', label: 'Ready', hint: 'Nothing blocks it; anyone may pick it up', statuses: ['ready'] },
-  { id: 'working', label: 'In progress', hint: 'Claimed by a person or an agent', statuses: ['claimed', 'in_progress'] },
+  { id: 'working', label: 'In progress', hint: 'Claimed or paused by a person or an agent', statuses: ['claimed', 'in_progress', 'paused'] },
   { id: 'review', label: 'In review', hint: 'Waiting on a review', statuses: ['in_review'] },
   { id: 'attention', label: 'Needs a person', hint: 'Blocked, or a critical item waiting for approval', statuses: ['blocked', 'awaiting_approval'] },
   { id: 'done', label: 'Done', hint: 'Finished in the last 14 days', statuses: ['done'] },

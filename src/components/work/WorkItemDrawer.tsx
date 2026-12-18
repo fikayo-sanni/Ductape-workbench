@@ -14,9 +14,10 @@ export function describeEvent(e: IWorkEvent): string {
   const d = e.data ?? {};
   switch (e.type) {
     case 'created': return 'Created';
-    case 'claimed': return `Claimed${d.paths?.length ? ` for ${d.paths.join(', ')}` : ''}`;
+    case 'claimed': return `${d.resumed ? 'Resumed' : d.taken_over ? 'Took over' : 'Claimed'}${d.paths?.length ? ` for ${d.paths.join(', ')}` : ''}`;
+    case 'paused': return `Paused${d.reason ? `: ${d.reason}` : ''}`;
     case 'released': return `Released${d.reason && d.reason !== 'released' ? ` (${String(d.reason).replace(/_/g, ' ')})` : ''}${d.note ? `: ${d.note}` : ''}`;
-    case 'claim_expired': return 'Claim expired: the agent stopped answering';
+    case 'claim_expired': return d.paused ? 'Claim expired: paused for priority resume' : 'Claim expired: the agent stopped answering';
     case 'status_changed': return `Moved from ${statusLabel(d.from)} to ${statusLabel(d.to)}${d.reason === 'critical' ? ' (critical: waits for a person)' : ''}`;
     case 'note': return d.text;
     case 'files_touched': return `Changed ${d.files?.join(', ')}`;
@@ -144,6 +145,33 @@ export default function WorkItemDrawer({ itemRef, live = false, product, epics =
             <p className="text-xs text-orange">This work names no Ductape components. Name what it uses or creates so agents build with them.</p>
           )}
         </section>
+
+        {item.status === 'paused' && item.pause ? (
+          <section className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-grey">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-amber-800">
+                Paused · priority resume for {item.pause.model || item.pause.client_name || item.pause.client || 'previous agent'}
+              </span>
+              {item.pause.paused_at ? (
+                <span className="text-[11px] text-grey-600">{ago(item.pause.paused_at)}</span>
+              ) : null}
+            </div>
+            {item.pause.reason ? <p className="mt-1 text-grey-700">{item.pause.reason}</p> : null}
+            <p className="mt-1 text-[11px] text-grey-600">
+              Additional context may exist in the previous model or session. Claiming from another agent requires explicit confirmation.
+            </p>
+            <div className="mt-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={act.isPending}
+                onClick={() => act.mutate(() => updateWorkItem(auth!, item.ref, { status: 'ready' }))}
+              >
+                Return to Ready
+              </Button>
+            </div>
+          </section>
+        ) : null}
 
         {data.claim ? (
           <section className="rounded-lg border border-primary/30 bg-primary/5 p-3">
@@ -305,7 +333,34 @@ export default function WorkItemDrawer({ itemRef, live = false, product, epics =
               {item.critical ? 'Not critical' : 'Mark critical'}
             </Button>
           ) : null}
-          {data.claim ? (
+          {item.status === 'paused' && item.pause ? (
+          <section className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-grey">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-amber-800">
+                Paused · priority resume for {item.pause.model || item.pause.client_name || item.pause.client || 'previous agent'}
+              </span>
+              {item.pause.paused_at ? (
+                <span className="text-[11px] text-grey-600">{ago(item.pause.paused_at)}</span>
+              ) : null}
+            </div>
+            {item.pause.reason ? <p className="mt-1 text-grey-700">{item.pause.reason}</p> : null}
+            <p className="mt-1 text-[11px] text-grey-600">
+              Additional context may exist in the previous model or session. Claiming from another agent requires explicit confirmation.
+            </p>
+            <div className="mt-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={act.isPending}
+                onClick={() => act.mutate(() => updateWorkItem(auth!, item.ref, { status: 'ready' }))}
+              >
+                Return to Ready
+              </Button>
+            </div>
+          </section>
+        ) : null}
+
+        {data.claim ? (
             <Button variant="outline" size="sm" disabled={act.isPending} onClick={() => act.mutate(() => releaseWorkItem(auth!, item.ref, 'Released from the Workbench'))}>
               Take it back
             </Button>
