@@ -8,6 +8,7 @@ import toast from 'react-hot-toast';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useGraphProxy } from '@/services/graphProxy';
 import { useSDKProxy } from '@/services/sdkProxy';
+import AssetMetadataEditor from '@/components/assets/AssetMetadataEditor';
 import { useAuth } from '@/store/useAuth';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import AssetEnvEditorForm from '@/components/assets/AssetEnvEditorForm';
@@ -262,6 +263,28 @@ export default function GraphTabContent({ graph }: GraphTabContentProps) {
               )}
             </div>
           </div>
+          {graphProxy && graph?.productTag && displayData?.tag && (
+            <div className="mt-4 pt-4 border-t border-grey-200">
+              <AssetMetadataEditor
+                title="Edit Graph Details"
+                triggerLabel="Edit details"
+                fields={[
+                  { key: 'name', label: 'Name', type: 'text', required: true },
+                  { key: 'description', label: 'Description', type: 'textarea' },
+                ]}
+                initialValues={{
+                  name: displayData.name,
+                  description: displayData.description,
+                }}
+                onSave={async (values) => {
+                  await graphProxy.graph.update(graph.productTag, displayData.tag, values);
+                  await queryClient.invalidateQueries({ queryKey: ['graph', graph.productTag, displayData.tag] });
+                  await queryClient.invalidateQueries({ queryKey: ['product'] });
+                  await queryClient.invalidateQueries({ queryKey: ['products'] });
+                }}
+              />
+            </div>
+          )}
         </div>
 
         {/* Graph Environments */}

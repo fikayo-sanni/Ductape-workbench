@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import toast from 'react-hot-toast';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useSDKProxy } from '@/services/sdkProxy';
+import AssetMetadataEditor from '@/components/assets/AssetMetadataEditor';
 import { useAuth } from '@/store/useAuth';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import AssetEnvEditorForm from '@/components/assets/AssetEnvEditorForm';
@@ -300,6 +301,45 @@ export default function VectorTabContent({ vector }: VectorTabContentProps) {
               </div>
             </div>
           </div>
+          {sdkProxy && vector?.productTag && displayData?.tag && (
+            <div className="mt-4 pt-4 border-t border-grey-200">
+              <AssetMetadataEditor
+                title="Edit Vector Store Details"
+                triggerLabel="Edit details"
+                fields={[
+                  { key: 'name', label: 'Name', type: 'text', required: true },
+                  { key: 'dimensions', label: 'Dimensions', type: 'number' },
+                  {
+                    key: 'metric',
+                    label: 'Distance Metric',
+                    type: 'select',
+                    options: [
+                      { value: 'cosine', label: 'Cosine' },
+                      { value: 'euclidean', label: 'Euclidean' },
+                      { value: 'dotproduct', label: 'Dot Product' },
+                    ],
+                  },
+                  { key: 'description', label: 'Description', type: 'textarea' },
+                ]}
+                initialValues={{
+                  name: displayData.name,
+                  dimensions: displayData.dimensions,
+                  metric: displayData.metric || 'cosine',
+                  description: displayData.description,
+                }}
+                onSave={async (values) => {
+                  await sdkProxy.vector.update({
+                    product: vector.productTag,
+                    tag: displayData.tag,
+                    ...values,
+                  });
+                  await queryClient.invalidateQueries({ queryKey: ['vector', vector.productTag, displayData.tag] });
+                  await queryClient.invalidateQueries({ queryKey: ['product'] });
+                  await queryClient.invalidateQueries({ queryKey: ['products'] });
+                }}
+              />
+            </div>
+          )}
         </div>
 
         {/* Vector Environments */}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { KeyRound, Clock, Tag, FileJson, Code, Activity, Server, ArrowRight, Users } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,8 @@ import { useAuth } from '@/store/useAuth';
 import { cn } from '@/lib/utils';
 import sessionUsersService from '@/services/sessionUsersService';
 import payloadGenerationService from '@/services/payloadGenerationService';
+import { useSDKProxy } from '@/services/sdkProxy';
+import AssetMetadataEditor from '@/components/assets/AssetMetadataEditor';
 
 interface SessionTabContentProps {
   session: any;
@@ -84,6 +86,17 @@ export default function SessionTabContent({ session }: SessionTabContentProps) {
   >({});
   const { openTab } = useWorkbenchStore();
   const { user, currentWorkspaceId } = useAuth();
+  const queryClient = useQueryClient();
+  const sdkProxy = useSDKProxy(
+    session?.productTag && user?._id
+      ? {
+          workspace_id: currentWorkspaceId || '',
+          user_id: user._id || '',
+          token: user.auth_token || '',
+          public_key: user.public_key || '',
+        }
+      : null,
+  );
 
   // Show error if session data is incomplete and can't be fetched
   if (!session?.name && !session?.tag) {
@@ -514,6 +527,43 @@ print('Session refreshed:', refreshed_session)
               )}
             </div>
           </div>
+          {sdkProxy && session?.productTag && session?.tag && (
+            <div className="mt-4 pt-4 border-t border-grey-200">
+              <AssetMetadataEditor
+                title="Edit Session"
+                triggerLabel="Edit session"
+                fields={[
+                  { key: 'name', label: 'Name', type: 'text', required: true },
+                  { key: 'selector', label: 'User Identifier Selector', type: 'text', placeholder: 'e.g., user.id' },
+                  { key: 'expiry', label: 'Expiry', type: 'number', required: true },
+                  {
+                    key: 'period',
+                    label: 'Period',
+                    type: 'select',
+                    options: [
+                      { value: 'seconds', label: 'Seconds' },
+                      { value: 'minutes', label: 'Minutes' },
+                      { value: 'hours', label: 'Hours' },
+                      { value: 'days', label: 'Days' },
+                    ],
+                  },
+                  { key: 'description', label: 'Description', type: 'textarea' },
+                ]}
+                initialValues={{
+                  name: session.name,
+                  selector: session.selector,
+                  expiry: session.expiry,
+                  period: session.period || 'hours',
+                  description: session.description,
+                }}
+                onSave={async (values) => {
+                  await sdkProxy.sessions.update(session.productTag, session.tag, values);
+                  await queryClient.invalidateQueries({ queryKey: ['product'] });
+                  await queryClient.invalidateQueries({ queryKey: ['products'] });
+                }}
+              />
+            </div>
+          )}
         </div>
 
         {/* Session Environments */}

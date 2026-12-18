@@ -1,8 +1,12 @@
 import { Zap, Clock, Tag, Layers, Server, ArrowRight } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { useWorkbenchStore } from '@/stores/workbench-store';
+import { useAuth } from '@/store/useAuth';
+import { useSDKProxy } from '@/services/sdkProxy';
+import AssetMetadataEditor from '@/components/assets/AssetMetadataEditor';
 
 interface CacheTabContentProps {
   cache: any;
@@ -10,6 +14,18 @@ interface CacheTabContentProps {
 
 export default function CacheTabContent({ cache }: CacheTabContentProps) {
   const { openTab } = useWorkbenchStore();
+  const { user, currentWorkspaceId } = useAuth();
+  const queryClient = useQueryClient();
+  const sdkProxy = useSDKProxy(
+    cache?.productTag && user?._id
+      ? {
+          workspace_id: currentWorkspaceId || '',
+          user_id: user._id || '',
+          token: user.auth_token || '',
+          public_key: user.public_key || '',
+        }
+      : null,
+  );
 
   // Show error if cache data is incomplete and can't be fetched
   if (!cache?.name && !cache?.tag) {
@@ -116,6 +132,29 @@ export default function CacheTabContent({ cache }: CacheTabContentProps) {
               )}
             </div>
           </div>
+          {sdkProxy && cache?.productTag && cache?.tag && (
+            <div className="mt-4 pt-4 border-t border-grey-200">
+              <AssetMetadataEditor
+                title="Edit Cache"
+                triggerLabel="Edit cache"
+                fields={[
+                  { key: 'name', label: 'Name', type: 'text', required: true },
+                  { key: 'expiry', label: 'Expiry (ms)', type: 'number', required: true, hint: 'Default TTL in milliseconds (e.g. 3600000 = 1 hour)' },
+                  { key: 'description', label: 'Description', type: 'textarea' },
+                ]}
+                initialValues={{
+                  name: cache.name,
+                  expiry: cache.expiry,
+                  description: cache.description,
+                }}
+                onSave={async (values) => {
+                  await sdkProxy.caches.update(cache.productTag, cache.tag, values);
+                  await queryClient.invalidateQueries({ queryKey: ['product'] });
+                  await queryClient.invalidateQueries({ queryKey: ['products'] });
+                }}
+              />
+            </div>
+          )}
         </div>
 
         {/* Environment Connections */}

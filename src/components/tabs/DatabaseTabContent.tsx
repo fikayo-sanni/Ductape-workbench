@@ -9,6 +9,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { connectDuctapeWorkspace } from '@/helpers/ductape';
 import { useDatabaseProxy } from '@/services/databaseProxy';
 import { useSDKProxy } from '@/services/sdkProxy';
+import AssetMetadataEditor from '@/components/assets/AssetMetadataEditor';
 import { useAuth } from '@/store/useAuth';
 import { useWorkbenchStore } from '@/stores/workbench-store';
 import AssetEnvEditorForm from '@/components/assets/AssetEnvEditorForm';
@@ -268,6 +269,28 @@ export default function DatabaseTabContent({ database }: DatabaseTabContentProps
               )}
             </div>
           </div>
+          {databaseProxy && database?.productTag && displayData?.tag && (
+            <div className="mt-4 pt-4 border-t border-grey-200">
+              <AssetMetadataEditor
+                title="Edit Database Details"
+                triggerLabel="Edit details"
+                fields={[
+                  { key: 'name', label: 'Name', type: 'text', required: true },
+                  { key: 'description', label: 'Description', type: 'textarea' },
+                ]}
+                initialValues={{
+                  name: displayData.name,
+                  description: displayData.description,
+                }}
+                onSave={async (values) => {
+                  await databaseProxy.databases.update(database.productTag, displayData.tag, values);
+                  await queryClient.invalidateQueries({ queryKey: ['database', database.productTag, displayData.tag] });
+                  await queryClient.invalidateQueries({ queryKey: ['product'] });
+                  await queryClient.invalidateQueries({ queryKey: ['products'] });
+                }}
+              />
+            </div>
+          )}
         </div>
 
         {/* Database Environments */}

@@ -4,12 +4,13 @@ import { IProductNotifier } from '@/types/notifier';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '../ui/button';
 import { useAuth } from '@/store/useAuth';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import toast from 'react-hot-toast';
 import { useSDKProxy } from '@/services/sdkProxy';
+import AssetMetadataEditor from '@/components/assets/AssetMetadataEditor';
 
 interface NotificationTabContentProps {
   data?: any;
@@ -41,6 +42,7 @@ export default function NotificationTabContent({ data }: NotificationTabContentP
   const [showCredentials, setShowCredentials] = useState<Record<string, boolean>>({});
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const { user, currentWorkspaceId } = useAuth();
+  const queryClient = useQueryClient();
 
   const sdkProxy = useSDKProxy(
     productTag && user?._id
@@ -164,6 +166,28 @@ export default function NotificationTabContent({ data }: NotificationTabContentP
               )}
             </div>
           </div>
+          {sdkProxy && productTag && displayNotifier?.tag && (
+            <div className="mt-4 pt-4 border-t border-grey-200">
+              <AssetMetadataEditor
+                title="Edit Notification Service"
+                triggerLabel="Edit notifier"
+                fields={[
+                  { key: 'name', label: 'Name', type: 'text', required: true },
+                  { key: 'description', label: 'Description', type: 'textarea' },
+                ]}
+                initialValues={{
+                  name: displayNotifier.name,
+                  description: displayNotifier.description,
+                }}
+                onSave={async (values) => {
+                  await sdkProxy.notifications.update(productTag, displayNotifier.tag, values);
+                  await queryClient.invalidateQueries({ queryKey: ['notification', productTag, displayNotifier.tag] });
+                  await queryClient.invalidateQueries({ queryKey: ['product'] });
+                  await queryClient.invalidateQueries({ queryKey: ['products'] });
+                }}
+              />
+            </div>
+          )}
         </div>
 
         {/* Environment Configurations */}
