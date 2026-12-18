@@ -279,7 +279,7 @@ export function CategoryPerformanceBanner({
     <section
       aria-label={`${categoryLabel} performance summary`}
       className={cn(
-        'rounded-xl border border-grey-300 bg-white dark:bg-background p-4 shadow-sm space-y-3',
+        'rounded-xl border border-grey-400 bg-white dark:bg-background p-4 shadow-sm space-y-3',
         className,
       )}
     >
@@ -340,7 +340,7 @@ export function CategoryPerformanceBanner({
             </Select>
           )}
 
-          <div className="flex items-center rounded-md border border-grey-300 bg-grey-50 p-0.5">
+          <div className="flex items-center rounded-md border border-grey-400 bg-grey-100 p-0.5">
             {WINDOWS.map((w) => (
               <button
                 key={w.id}
@@ -374,7 +374,7 @@ export function CategoryPerformanceBanner({
       {/* 2-column body: Performance chart + Needs attention */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Left: Chart */}
-        <div className="lg:col-span-7 rounded-lg border border-grey-200 bg-grey-50/40 p-3">
+        <div className="lg:col-span-7 rounded-lg border border-grey-400 bg-white p-3">
           {isLoading ? (
             <div className="h-40 flex items-center justify-center text-xs text-grey-600">
               <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -434,25 +434,34 @@ export function CategoryPerformanceBanner({
         </div>
 
         {/* Right: Needs Attention */}
-        <div className="lg:col-span-5 rounded-lg border border-grey-200 bg-grey-50/40 p-3 flex flex-col">
+        <div className="lg:col-span-5 rounded-lg border border-grey-400 bg-white p-3 flex flex-col">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-semibold text-grey flex items-center gap-1.5">
               <AlertTriangle
                 className={cn(
                   'h-3.5 w-3.5',
-                  attentionRows.length > 0 ? 'text-orange' : 'text-green',
+                  isLoading
+                    ? 'text-grey-600'
+                    : attentionRows.length > 0
+                      ? 'text-orange'
+                      : 'text-green',
                 )}
               />
               Needs attention
             </span>
-            {attentionRows.length > 0 && (
+            {!isLoading && attentionRows.length > 0 && (
               <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-orange/15 text-orange">
                 {attentionRows.length}
               </span>
             )}
           </div>
 
-          {attentionRows.length === 0 ? (
+          {isLoading ? (
+            <div className="flex-1 flex items-center justify-center py-6 text-xs text-grey-600">
+              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              Checking {categoryLabel.toLowerCase()}...
+            </div>
+          ) : attentionRows.length === 0 ? (
             <div className="flex-1 flex flex-col items-center justify-center text-center py-6 text-xs text-grey-600">
               <CheckCircle2 className="h-5 w-5 text-green mb-1.5" />
               <p className="font-medium text-grey">All {categoryLabel.toLowerCase()} look healthy</p>
