@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { useAuth } from "@/store/useAuth";
-import { useDuctape } from "@/hooks/useDuctape";
+import { useSDKProxy } from "@/services/sdkProxy";
 import { MessageBrokerTypes } from "@ductape/sdk/dist/types";
 import { useTabState, getInitialTabState } from "@/hooks/useTabState";
 
@@ -122,13 +122,14 @@ export default function NewMessageBrokerTabContent({
   );
 
   // Initialize Ductape SDK
-  const ductape = useDuctape({
+  // Message brokers live on the workspace-level proxy (create(productTag, data)),
+  // not on the product builder that useDuctape returns.
+  const sdkProxy = useSDKProxy({
     workspace_id: product?.workspace_id || currentWorkspaceId || "",
     user_id: user?._id || "",
     token: user?.auth_token || "",
     public_key: user?.public_key || "",
-    type: "product",
-  }) as any;
+  });
 
   // Initialize environment configs when product is loaded
   useEffect(() => {
@@ -333,10 +334,8 @@ export default function NewMessageBrokerTabContent({
         tag: string;
         envs: EnvConfig[];
       }) => {
-        if (!ductape) throw new Error("Product not initialized");
+        if (!sdkProxy) throw new Error("SDK proxy not initialized");
         if (!product?.tag) throw new Error("Product tag not found");
-
-        await ductape.init(product.tag);
 
         const payload = {
           name: values.name,
@@ -349,7 +348,7 @@ export default function NewMessageBrokerTabContent({
         };
 
         try {
-          const messageBroker = await ductape.messageBrokers.create(payload);
+          const messageBroker = await sdkProxy.messageBrokers.create(product.tag, payload);
           return messageBroker;
         } catch (error) {
           console.error("Error in create:", error);
