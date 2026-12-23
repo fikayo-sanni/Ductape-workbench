@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { CalendarClock, Save, CheckCircle, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/store/useAuth';
-import { useDuctape } from '@/hooks/useDuctape';
+import { useSDKProxy } from '@/services/sdkProxy';
 import { JobEventTypes } from '@ductape/sdk/dist/types';
 import productServices from '@/services/productServices';
 import appServices from '@/services/appServices';
@@ -111,14 +111,18 @@ export default function NewJobTabContent({ tabId, data }: NewJobTabContentProps)
 
   const selectedApp = selectedAppDetails?.data || null;
 
-  // Initialize Ductape SDK
-  const ductape = useDuctape({
-    workspace_id: product?.workspace_id || currentWorkspaceId || '',
-    user_id: user?._id || '',
-    token: user?.auth_token || '',
-    public_key: user?.public_key || '',
-    type: 'product',
-  }) as any;
+  // Create calls go through the workspace-level proxy; the product builder that
+  // useDuctape returns has no caches/databases/jobs/... modules.
+  const sdkProxy = useSDKProxy(
+    product?.workspace_id || currentWorkspaceId
+      ? {
+          workspace_id: product?.workspace_id || currentWorkspaceId || '',
+          user_id: user?._id || '',
+          token: user?.auth_token || '',
+          public_key: user?.public_key || '',
+        }
+      : null
+  );
 
   const handleNameChange = (value: string) => {
     setFormData({ ...formData, name: value });
@@ -279,7 +283,8 @@ export default function NewJobTabContent({ tabId, data }: NewJobTabContentProps)
 
   const { mutateAsync: createJob, isPending: isCreating } = useMutation({
     mutationFn: async (values: typeof formData) => {
-      if (!ductape) throw new Error('Product not initialized');
+      if (!sdkProxy) throw new Error('SDK proxy not initialized');
+      if (!product?.tag) throw new Error('Product tag not found');
       
       const payload = {
         name: values.name,
@@ -290,7 +295,7 @@ export default function NewJobTabContent({ tabId, data }: NewJobTabContentProps)
       };
       
       try {
-        const job = await ductape.jobs.create(payload);
+        const job = await sdkProxy.jobs.create(product.tag, payload);
         return job;
       } catch (error) {
         console.error('Error in create:', error);

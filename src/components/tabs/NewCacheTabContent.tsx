@@ -6,7 +6,7 @@ import { Label } from '@/components/ui/label';
 import { Zap, Save, CheckCircle, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/store/useAuth';
-import { useDuctape } from '@/hooks/useDuctape';
+import { useSDKProxy } from '@/services/sdkProxy';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import productServices from '@/services/productServices';
 import { useTabState, getInitialTabState } from '@/hooks/useTabState';
@@ -30,14 +30,18 @@ export default function NewCacheTabContent({ tabId, data }: NewCacheTabContentPr
     workspace_id: data.workspaceId || currentWorkspaceId
   } : null;
 
-  // Initialize Ductape SDK
-  const ductape = useDuctape({
-    workspace_id: product?.workspace_id || currentWorkspaceId || '',
-    user_id: user?._id || '',
-    token: user?.auth_token || '',
-    public_key: user?.public_key || '',
-    type: 'product'
-  }) as any;
+  // Create calls go through the workspace-level proxy; the product builder that
+  // useDuctape returns has no caches/databases/jobs/... modules.
+  const sdkProxy = useSDKProxy(
+    product?.workspace_id || currentWorkspaceId
+      ? {
+          workspace_id: product?.workspace_id || currentWorkspaceId || '',
+          user_id: user?._id || '',
+          token: user?.auth_token || '',
+          public_key: user?.public_key || '',
+        }
+      : null
+  );
 
   // Restore saved state
   const savedTabState = getInitialTabState(tabId, null as any);
@@ -62,7 +66,7 @@ export default function NewCacheTabContent({ tabId, data }: NewCacheTabContentPr
   // Create cache mutation
   const { mutateAsync: createCache, isPending: isCreating } = useMutation({
     mutationFn: async (values: { name: string; tag: string; expiry: number }) => {
-      if (!ductape) throw new Error('Product not initialized');
+      if (!sdkProxy) throw new Error('SDK proxy not initialized');
       
       const payload = {
         name: values.name,
@@ -71,8 +75,7 @@ export default function NewCacheTabContent({ tabId, data }: NewCacheTabContentPr
       };
       
       try {
-        await ductape.init(data.productTag);
-        const cache = await ductape.caches.create(payload);
+        const cache = await sdkProxy.caches.create(data.productTag, payload);
         return cache;
       } catch (error) {
         console.error('Error in create:', error);

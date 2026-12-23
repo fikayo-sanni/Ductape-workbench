@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { KeyRound, Save, CheckCircle, Loader2, XCircle, Check } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/store/useAuth';
-import { useDuctape } from '@/hooks/useDuctape';
+import { useSDKProxy } from '@/services/sdkProxy';
 import { TokenPeriods } from '@ductape/sdk/dist/types';
 import { useTabState, getInitialTabState } from '@/hooks/useTabState';
 
@@ -34,14 +34,18 @@ export default function NewSessionTabContent({ tabId, data }: NewSessionTabConte
     workspace_id: data.workspaceId || currentWorkspaceId
   } : null;
 
-  // Initialize Ductape SDK
-  const ductape = useDuctape({
-    workspace_id: product?.workspace_id || currentWorkspaceId || '',
-    user_id: user?._id || '',
-    token: user?.auth_token || '',
-    public_key: user?.public_key || '',
-    type: 'product'
-  }) as any;
+  // Create calls go through the workspace-level proxy; the product builder that
+  // useDuctape returns has no caches/databases/jobs/... modules.
+  const sdkProxy = useSDKProxy(
+    product?.workspace_id || currentWorkspaceId
+      ? {
+          workspace_id: product?.workspace_id || currentWorkspaceId || '',
+          user_id: user?._id || '',
+          token: user?.auth_token || '',
+          public_key: user?.public_key || '',
+        }
+      : null
+  );
 
   // Restore saved state
   const savedTabState = getInitialTabState(tabId, null as any);
@@ -70,7 +74,7 @@ export default function NewSessionTabContent({ tabId, data }: NewSessionTabConte
   // Create session mutation
   const { mutateAsync: createSession, isPending: isCreating } = useMutation({
     mutationFn: async (values: typeof formData) => {
-      if (!ductape) throw new Error('Product not initialized');
+      if (!sdkProxy) throw new Error('SDK proxy not initialized');
 
       // Parse and validate schema
       let parsedSchema;
@@ -96,8 +100,7 @@ export default function NewSessionTabContent({ tabId, data }: NewSessionTabConte
       };
       
       try {
-        await ductape.init(data.productTag);
-        const session = await ductape.sessions.create(payload);
+        const session = await sdkProxy.sessions.create(data.productTag, payload);
         return session;
       } catch (error) {
         console.error('Error in create:', error);

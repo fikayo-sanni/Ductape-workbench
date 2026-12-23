@@ -12,7 +12,7 @@ import toast from 'react-hot-toast';
 import { useAuth } from '@/store/useAuth';
 import productServicesReal from '@/services/productServicesReal';
 import productServices from '@/services/productServices';
-import { useDuctape } from '@/hooks/useDuctape';
+import { useSDKProxy } from '@/services/sdkProxy';
 import { StorageProviders } from '@ductape/sdk/dist/types';
 
 interface NewStorageTabContentProps {
@@ -67,14 +67,18 @@ export default function NewStorageTabContent({ tabId, data }: NewStorageTabConte
     workspace_id: data.workspaceId || currentWorkspaceId
   } : null;
 
-  // Initialize Ductape SDK
-  const ductape = useDuctape({
-    workspace_id: product?.workspace_id || currentWorkspaceId || '',
-    user_id: user?._id || '',
-    token: user?.auth_token || '',
-    public_key: user?.public_key || '',
-    type: 'product'
-  }) as any;
+  // Create calls go through the workspace-level proxy; the product builder that
+  // useDuctape returns has no caches/databases/jobs/... modules.
+  const sdkProxy = useSDKProxy(
+    product?.workspace_id || currentWorkspaceId
+      ? {
+          workspace_id: product?.workspace_id || currentWorkspaceId || '',
+          user_id: user?._id || '',
+          token: user?.auth_token || '',
+          public_key: user?.public_key || '',
+        }
+      : null
+  );
 
   const [formData, setFormData] = useState({
     name: '',
@@ -184,11 +188,11 @@ export default function NewStorageTabContent({ tabId, data }: NewStorageTabConte
   // Create storage mutation
   const { mutateAsync: createStorage, isPending: isCreating } = useMutation({
     mutationFn: async (values: { name: string; tag: string; envs: Array<{ slug: string; type: string; config: any }> }) => {
-      if (!ductape) throw new Error('Product not initialized');
+      if (!sdkProxy) throw new Error('SDK proxy not initialized');
       if (!product?.tag) throw new Error('Product tag not found');
 
-      await ductape.init(product.tag);
-      const storage = await ductape.storage.create({
+      const storage = await sdkProxy.storage.create({
+        product: product.tag,
         name: values.name,
         tag: values.tag,
         envs: values.envs.map(env => ({

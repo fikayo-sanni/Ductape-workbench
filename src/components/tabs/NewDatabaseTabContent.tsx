@@ -10,7 +10,7 @@ import toast from 'react-hot-toast';
 import { useAuth } from '@/store/useAuth';
 import productServicesReal from '@/services/productServicesReal';
 import productServices from '@/services/productServices';
-import { useDuctape } from '@/hooks/useDuctape';
+import { useSDKProxy } from '@/services/sdkProxy';
 import { useTabState, getInitialTabState } from '@/hooks/useTabState';
 
 interface NewDatabaseTabContentProps {
@@ -39,14 +39,18 @@ export default function NewDatabaseTabContent({ tabId, data }: NewDatabaseTabCon
     workspace_id: data.workspaceId || currentWorkspaceId
   } : null;
 
-  // Initialize Ductape SDK
-  const ductape = useDuctape({
-    workspace_id: product?.workspace_id || currentWorkspaceId || '',
-    user_id: user?._id || '',
-    token: user?.auth_token || '',
-    public_key: user?.public_key || '',
-    type: 'product'
-  }) as any;
+  // Create calls go through the workspace-level proxy; the product builder that
+  // useDuctape returns has no caches/databases/jobs/... modules.
+  const sdkProxy = useSDKProxy(
+    product?.workspace_id || currentWorkspaceId
+      ? {
+          workspace_id: product?.workspace_id || currentWorkspaceId || '',
+          user_id: user?._id || '',
+          token: user?.auth_token || '',
+          public_key: user?.public_key || '',
+        }
+      : null
+  );
 
   // Restore saved state
   const savedTabState = getInitialTabState(tabId, null as any);
@@ -125,11 +129,11 @@ export default function NewDatabaseTabContent({ tabId, data }: NewDatabaseTabCon
   // Create database mutation
   const { mutateAsync: createDatabase, isPending: isCreating } = useMutation({
     mutationFn: async (values: { name: string; tag: string; type: string; envs: Array<{ slug: string; connection_url: string }> }) => {
-      if (!ductape) throw new Error('Product not initialized');
+      if (!sdkProxy) throw new Error('SDK proxy not initialized');
       if (!product?.tag) throw new Error('Product tag not found');
 
-      await ductape.init(product.tag);
-      const database = await ductape.databases.create({
+      const database = await sdkProxy.execute('databases', 'create', {
+        product: product.tag,
         name: values.name,
         tag: values.tag,
         type: values.type.toLowerCase(),

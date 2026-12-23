@@ -16,7 +16,6 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { Bell, Loader2, CheckCircle, Plus, Upload, Trash2, Eye, EyeOff, Slack } from 'lucide-react';
 import { toast } from 'react-hot-toast';
-import { useDuctape } from '@/hooks/useDuctape';
 import { useAuth } from '@/store/useAuth';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
@@ -117,25 +116,8 @@ export default function NewNotificationTabContent({ data, tabId }: NewNotificati
     }
   }, [product?.envs]);
 
-  // Initialize Ductape SDK for product (only when we have valid credentials)
+  // Create goes through the workspace-level proxy below.
   const shouldInitDuctape = product?.workspace_id && user?._id && user?.auth_token && user?.public_key;
-  const ductape = useDuctape(
-    shouldInitDuctape
-      ? {
-        workspace_id: product.workspace_id,
-        user_id: user._id,
-        token: user.auth_token,
-        public_key: user.public_key,
-        type: 'product',
-      }
-      : {
-        workspace_id: '',
-        user_id: '',
-        token: '',
-        public_key: '',
-        type: 'product',
-      }
-  ) as any;
   const sdkProxy = useSDKProxy(
     shouldInitDuctape
       ? {
@@ -180,10 +162,9 @@ export default function NewNotificationTabContent({ data, tabId }: NewNotificati
 
   const { mutateAsync: createNotification, isPending: isCreating } = useMutation({
     mutationFn: async (envsPayload: any[]) => {
-      if (!ductape) throw new Error('Product not initialized');
+      if (!sdkProxy) throw new Error('SDK proxy not initialized');
       if (!product?.tag) throw new Error('Product tag not found');
 
-      await ductape.init(product.tag);
       const payload = {
         name: formData.name,
         tag: formData.tag,
@@ -191,7 +172,7 @@ export default function NewNotificationTabContent({ data, tabId }: NewNotificati
         envs: envsPayload,
       };
 
-      const notification = await ductape.notifications.create(payload);
+      const notification = await sdkProxy.notifications.create(product.tag, payload);
       return notification;
     },
     onSuccess: () => {
