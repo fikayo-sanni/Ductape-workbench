@@ -721,14 +721,14 @@ export default function InlineMessageBrokerForm({
                         <div>
                           <Label htmlFor={`kafkaSaslMechanism-${index}`}>Mechanism</Label>
                           <Select
-                            value={env.kafkaSaslMechanism}
-                            onValueChange={(value) => updateEnvConfig(index, "kafkaSaslMechanism", value)}
+                            value={env.kafkaSaslMechanism || "none"}
+                            onValueChange={(value) => updateEnvConfig(index, "kafkaSaslMechanism", value === "none" ? "" : value)}
                           >
                             <SelectTrigger id={`kafkaSaslMechanism-${index}`} className="mt-2">
                               <SelectValue placeholder="Select SASL mechanism (optional)" />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="">None</SelectItem>
+                              <SelectItem value="none">None</SelectItem>
                               <SelectItem value="plain">PLAIN</SelectItem>
                               <SelectItem value="scram-sha-256">SCRAM-SHA-256</SelectItem>
                               <SelectItem value="scram-sha-512">SCRAM-SHA-512</SelectItem>

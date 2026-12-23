@@ -83,6 +83,11 @@ export default function AssetEnvEditorForm({
   );
   const [kafkaClientId, setKafkaClientId] = useState<string>(existingConfig.clientId || '');
   const [kafkaGroupId, setKafkaGroupId] = useState<string>(existingConfig.groupId || '');
+  // Kept from the existing config so editing an authenticated Kafka environment does not drop its SSL/SASL.
+  const [kafkaSsl, setKafkaSsl] = useState<boolean>(existingConfig.ssl === true);
+  const [kafkaSaslMechanism, setKafkaSaslMechanism] = useState<string>(existingConfig.sasl?.mechanism || 'none');
+  const [kafkaSaslUsername, setKafkaSaslUsername] = useState<string>(existingConfig.sasl?.username || '');
+  const [kafkaSaslPassword, setKafkaSaslPassword] = useState<string>(existingConfig.sasl?.password || '');
   const [gcpProjectId, setGcpProjectId] = useState<string>(existingConfig.projectId || '');
   const [natsServers, setNatsServers] = useState<string>(
     Array.isArray(existingConfig.servers) ? existingConfig.servers.join(', ') : (existingConfig.servers || ''),
@@ -262,10 +267,17 @@ export default function AssetEnvEditorForm({
           toast.error('At least one Kafka broker address is required');
           return;
         }
+        const sasl = kafkaSaslMechanism !== 'none';
+        if (sasl && (!kafkaSaslUsername.trim() || !kafkaSaslPassword)) {
+          toast.error('SASL username and password are required');
+          return;
+        }
         config = {
           brokers,
           ...(kafkaClientId.trim() ? { clientId: kafkaClientId.trim() } : {}),
           ...(kafkaGroupId.trim() ? { groupId: kafkaGroupId.trim() } : {}),
+          ...(kafkaSsl ? { ssl: true } : {}),
+          ...(sasl ? { sasl: { mechanism: kafkaSaslMechanism, username: kafkaSaslUsername.trim(), password: kafkaSaslPassword } } : {}),
         };
       } else if (brokerType === 'google_pubsub') {
         if (!gcpProjectId.trim()) {
@@ -670,6 +682,61 @@ export default function AssetEnvEditorForm({
                 <Label className="text-sm font-semibold text-grey">Group ID (optional)</Label>
                 <Input value={kafkaGroupId} onChange={(e) => setKafkaGroupId(e.target.value)} placeholder="my-group" className="mt-1 font-mono text-sm" />
               </div>
+              <div className="md:col-span-2 flex items-center gap-2">
+                <input
+                  id="kafka-ssl"
+                  type="checkbox"
+                  checked={kafkaSsl}
+                  onChange={(e) => setKafkaSsl(e.target.checked)}
+                  className="h-4 w-4 rounded border-border"
+                />
+                <Label htmlFor="kafka-ssl" className="text-sm font-semibold text-grey">Use SSL/TLS</Label>
+              </div>
+              <div>
+                <Label className="text-sm font-semibold text-grey">SASL authentication</Label>
+                <Select value={kafkaSaslMechanism} onValueChange={setKafkaSaslMechanism}>
+                  <SelectTrigger className="mt-1">
+                    <SelectValue placeholder="None" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">None</SelectItem>
+                    <SelectItem value="plain">PLAIN</SelectItem>
+                    <SelectItem value="scram-sha-256">SCRAM-SHA-256</SelectItem>
+                    <SelectItem value="scram-sha-512">SCRAM-SHA-512</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {kafkaSaslMechanism !== 'none' && (
+                <>
+                  <div>
+                    <Label className="text-sm font-semibold text-grey">SASL username</Label>
+                    <Input value={kafkaSaslUsername} onChange={(e) => setKafkaSaslUsername(e.target.value)} placeholder="kafka-user" className="mt-1 font-mono text-sm" />
+                  </div>
+                  <div className="md:col-span-2">
+                    <Label className="text-sm font-semibold text-grey">SASL password</Label>
+                    <div className="relative mt-1">
+                      <Input
+                        type={showSecret ? 'text' : 'password'}
+                        value={kafkaSaslPassword}
+                        onChange={(e) => setKafkaSaslPassword(e.target.value)}
+                        placeholder="Password or $Secret{KAFKA_PASSWORD}"
+                        className="pr-10 font-mono text-sm"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowSecret((v) => !v)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-grey-600 hover:text-grey"
+                        aria-label={showSecret ? 'Hide password' : 'Show password'}
+                      >
+                        {showSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                    {kafkaSaslMechanism === 'plain' && !kafkaSsl && (
+                      <p className="mt-1 text-xs text-orange">PLAIN without SSL sends the password unencrypted. Turn on SSL unless the brokers are on a private network.</p>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
           )}
 
