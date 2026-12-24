@@ -18,6 +18,7 @@ import {
   RefreshCw,
   Rocket,
   Settings2,
+  Shield,
   Trash2,
   Grid3x3,
 } from 'lucide-react';
@@ -26,6 +27,7 @@ import { Button } from '@/components/ui/button';
 import { MarkdownViewer } from '@/components/ui/markdown-editor';
 import LogoEditor from '@/components/LogoEditor';
 import EditEntityDetailsDialog from '@/components/modals/EditEntityDetailsDialog';
+import ProductIpWhitelistDialog from '@/components/modals/ProductIpWhitelistDialog';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/store/useAuth';
 import { fetchProductObservability } from '@/services/logsServices';
@@ -147,6 +149,7 @@ export default function ProductOverview({
   const { user, currentWorkspaceId } = useAuth();
   const [periodId, setPeriodId] = useState<PeriodId>('24h');
   const [showEditDetails, setShowEditDetails] = useState(false);
+  const [showIpWhitelist, setShowIpWhitelist] = useState(false);
   const period = PERIODS.find(item => item.id === periodId) ?? PERIODS[0];
   const enabled = Boolean(currentWorkspaceId && user?._id && user?.public_key && product?._id && product?.tag);
 
@@ -263,6 +266,28 @@ export default function ProductOverview({
                       Edit
                     </Button>
                   ) : null}
+                  {product?._id ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 gap-1 px-2 text-xs text-grey-600 hover:text-grey"
+                      onClick={() => setShowIpWhitelist(true)}
+                      title="Manage IP addresses allowed to access this product"
+                    >
+                      <Shield
+                        className={cn(
+                          'h-3 w-3',
+                          product?.ip_whitelist?.enabled ? 'text-green' : 'text-grey-600',
+                        )}
+                      />
+                      IP Whitelist
+                      {product?.ip_whitelist?.enabled ? (
+                        <span className="ml-0.5 rounded-full bg-emerald-100 px-1.5 py-0 text-[10px] font-medium text-emerald-700">
+                          On
+                        </span>
+                      ) : null}
+                    </Button>
+                  ) : null}
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   <code className="inline-block break-all rounded bg-grey-100 px-1.5 py-0.5 font-mono text-xs text-grey-600">{product?.tag}</code>
@@ -320,6 +345,18 @@ export default function ProductOverview({
             </div>
           </div>
         </section>
+
+        {product?._id ? (
+          <ProductIpWhitelistDialog
+            open={showIpWhitelist}
+            onOpenChange={setShowIpWhitelist}
+            productId={String(product._id)}
+            productName={product?.name || product?.tag || 'Product'}
+            productTag={product?.tag || ''}
+            envs={environments}
+            onUpdated={onRefresh}
+          />
+        ) : null}
 
         {onEditDetails ? (
           <EditEntityDetailsDialog

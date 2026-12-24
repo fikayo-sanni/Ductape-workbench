@@ -15,6 +15,30 @@ export interface AppsResponse {
   data: any[];
 }
 
+export interface ProductIpWhitelistEntry {
+  _id?: string;
+  ip: string;
+  label?: string;
+  envs?: string[];
+  added_at?: string;
+}
+
+export interface ProductIpWhitelistBuiltinEntry {
+  id: string;
+  ip: string;
+  label: string;
+  description: string;
+  locked: boolean;
+}
+
+export interface ProductIpWhitelistData {
+  enabled: boolean;
+  entries: ProductIpWhitelistEntry[];
+  updated_at?: string | null;
+  builtin: ProductIpWhitelistBuiltinEntry[];
+  caller_ip?: string;
+}
+
 const fetchProducts = async (data: {
   workspace_id: string;
   user_id: string;
@@ -266,6 +290,81 @@ const deleteProductAgent = async (data: {
   });
 };
 
+const fetchProductIpWhitelist = async (data: {
+  product_id: string;
+  workspace_id: string;
+  user_id: string;
+  public_key: string;
+}): Promise<ProductIpWhitelistData> => {
+  const { product_id, workspace_id, user_id, public_key } = data;
+  const response = await apiClient.get<{ data: ProductIpWhitelistData }>(
+    `/integrations/v1/${product_id}/ip-whitelist`,
+    { params: { workspace_id, user_id, public_key } },
+  );
+  return response.data.data;
+};
+
+const updateProductIpWhitelist = async (data: {
+  product_id: string;
+  workspace_id: string;
+  user_id: string;
+  public_key: string;
+  enabled?: boolean;
+  entries?: Array<{ ip: string; label?: string; envs?: string[] }>;
+}): Promise<ProductIpWhitelistData> => {
+  const { product_id, workspace_id, user_id, public_key, enabled, entries } = data;
+  const response = await apiClient.put<{ data: ProductIpWhitelistData }>(
+    `/integrations/v1/${product_id}/ip-whitelist`,
+    {
+      workspace_id,
+      user_id,
+      public_key,
+      ...(enabled !== undefined ? { enabled } : {}),
+      ...(entries !== undefined ? { entries } : {}),
+    },
+  );
+  return response.data.data;
+};
+
+const addProductIpWhitelistEntry = async (data: {
+  product_id: string;
+  workspace_id: string;
+  user_id: string;
+  public_key: string;
+  ip: string;
+  label?: string;
+  envs?: string[];
+}): Promise<ProductIpWhitelistData> => {
+  const { product_id, workspace_id, user_id, public_key, ip, label, envs } = data;
+  const response = await apiClient.post<{ data: ProductIpWhitelistData }>(
+    `/integrations/v1/${product_id}/ip-whitelist/entries`,
+    {
+      workspace_id,
+      user_id,
+      public_key,
+      ip,
+      ...(label ? { label } : {}),
+      ...(envs && envs.length > 0 ? { envs } : {}),
+    },
+  );
+  return response.data.data;
+};
+
+const deleteProductIpWhitelistEntry = async (data: {
+  product_id: string;
+  entry_id: string;
+  workspace_id: string;
+  user_id: string;
+  public_key: string;
+}): Promise<ProductIpWhitelistData> => {
+  const { product_id, entry_id, workspace_id, user_id, public_key } = data;
+  const response = await apiClient.delete<{ data: ProductIpWhitelistData }>(
+    `/integrations/v1/${product_id}/ip-whitelist/entries/${encodeURIComponent(entry_id)}`,
+    { params: { workspace_id, user_id, public_key } },
+  );
+  return response.data.data;
+};
+
 const productServices = {
   updateProductLogo,
   updateProductDetails,
@@ -278,6 +377,10 @@ const productServices = {
   createProductAgent,
   updateProductAgent,
   deleteProductAgent,
+  fetchProductIpWhitelist,
+  updateProductIpWhitelist,
+  addProductIpWhitelistEntry,
+  deleteProductIpWhitelistEntry,
 };
 
 export default productServices;
