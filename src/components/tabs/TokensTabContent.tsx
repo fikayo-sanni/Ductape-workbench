@@ -148,6 +148,7 @@ export default function TokensTabContent() {
   const [products, setProducts] = useState<IProduct[]>([]);
   const [selectedProductId, setSelectedProductId] = useState<string>("");
   const [selectedProductDetails, setSelectedProductDetails] = useState<IProduct | null>(null);
+  const [selectedResourceType, setSelectedResourceType] = useState<string>("all");
   const [loadingProducts, setLoadingProducts] = useState(false);
   const [loadingProductDetails, setLoadingProductDetails] = useState(false);
 
@@ -253,19 +254,57 @@ export default function TokensTabContent() {
   const availableResources = useMemo(() => {
     if (!selectedProductDetails) return [];
 
-    const resources: { type: string; tag: string; name: string }[] = [];
+    const resources: { type: string; tag: string; name: string; scopeValue: string }[] = [];
+    const seen = new Set<string>();
+    const productTag = selectedProductDetails.tag;
 
-    // Add apps
-    selectedProductDetails.apps?.forEach((app: any) => {
-      resources.push({
-        type: "app",
-        tag: app.access_tag || app.tag,
-        name: app.name || app.access_tag || app.tag,
+    const addItems = (
+      type: string,
+      items: any[] | undefined,
+      getTag: (item: any) => string | undefined = (item) => item?.tag,
+    ) => {
+      (items || []).forEach((item: any) => {
+        if (!item || item.deleted === true) return;
+        const tag = getTag(item);
+        if (!tag) return;
+        const dedupeKey = `${type}:${tag}`;
+        if (seen.has(dedupeKey)) return;
+        seen.add(dedupeKey);
+        resources.push({
+          type,
+          tag,
+          name: item.name || tag,
+          scopeValue: productTag ? `${productTag}:${tag}` : tag,
+        });
       });
-    });
+    };
+
+    addItems("app", selectedProductDetails.apps, (app) => app?.access_tag || app?.tag);
+    addItems("database", selectedProductDetails.databases);
+    addItems("broker", [
+      ...(selectedProductDetails.messageBrokers || []),
+      ...(selectedProductDetails.brokers || []),
+    ]);
+    addItems("storage", selectedProductDetails.storage);
+    addItems("notification", selectedProductDetails.notifications);
+    addItems("graph", selectedProductDetails.graphs);
+    addItems("vector", selectedProductDetails.vectors);
+    addItems("feature", selectedProductDetails.features);
+    addItems("agent", selectedProductDetails.agents);
+    addItems("model", selectedProductDetails.models);
+    addItems("cache", selectedProductDetails.caches);
 
     return resources;
   }, [selectedProductDetails]);
+
+  const availableResourceTypes = useMemo(() => {
+    return Array.from(new Set(availableResources.map((r) => r.type)));
+  }, [availableResources]);
+
+  const filteredAvailableResources = useMemo(() => {
+    if (selectedResourceType === "all") return availableResources;
+    return availableResources.filter((r) => r.type === selectedResourceType);
+  }, [availableResources, selectedResourceType]);
 
   const fetchTokens = useCallback(async () => {
     if (!ductape || !currentWorkspaceId) return;
@@ -1781,9 +1820,10 @@ const ductape = new Ductape({
                   value={selectedProductId}
                   onValueChange={(value) => {
                     setSelectedProductId(value);
+                    setSelectedResourceType("all");
                     // Clear scopes when product changes
                     setNewToken({ ...newToken, scope: [] });
-                    // Fetch full product details including apps
+                    // Fetch full product details including all resources
                     fetchProductDetails(value);
                   }}
                 >
@@ -1800,42 +1840,98 @@ const ductape = new Ductape({
                 </Select>
               </div>
 
-              {/* Resource/App Selection */}
+              {/* Resource Selection (all product resource types + whole product) */}
               {selectedProductId && (
                 <div className="space-y-2">
-                  <Label className="text-xs text-grey-600">Resources & Apps</Label>
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="text-xs text-grey-600">Resources</Label>
+                    {selectedProductDetails?.tag && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const scopeValue = selectedProductDetails.tag;
+                          const newScope = newToken.scope.includes(scopeValue)
+                            ? newToken.scope.filter((s) => s !== scopeValue)
+                            : [...newToken.scope, scopeValue];
+                          setNewToken({ ...newToken, scope: newScope });
+                        }}
+                        className={cn(
+                          "px-2.5 py-1 rounded-md text-xs font-medium transition-colors",
+                          newToken.scope.includes(selectedProductDetails.tag)
+                            ? "bg-primary text-white"
+                            : "bg-grey-100 text-grey-600 hover:bg-grey-200"
+                        )}
+                      >
+                        Entire product ({selectedProductDetails.tag})
+                      </button>
+                    )}
+                  </div>
                   {loadingProductDetails ? (
                     <div className="flex items-center gap-2 text-sm text-grey-600">
                       <Loader2 className="h-4 w-4 animate-spin" />
                       Loading resources...
                     </div>
                   ) : availableResources.length > 0 ? (
-                    <div className="flex gap-2 flex-wrap">
-                      {availableResources.map((resource) => (
-                        <button
-                          key={resource.tag}
-                          onClick={() => {
-                            const scopeValue = `${selectedProductDetails?.tag}:${resource.tag}`;
-                            const newScope = newToken.scope.includes(scopeValue)
-                              ? newToken.scope.filter((s) => s !== scopeValue)
-                              : [...newToken.scope, scopeValue];
-                            setNewToken({ ...newToken, scope: newScope });
-                          }}
-                          className={cn(
-                            "px-3 py-1.5 rounded-md text-sm font-medium transition-colors flex items-center gap-1.5",
-                            newToken.scope.includes(`${selectedProductDetails?.tag}:${resource.tag}`)
-                              ? "bg-primary text-white"
-                              : "bg-grey-100 text-grey-600 hover:bg-grey-200"
-                          )}
-                        >
-                          <span className="text-[10px] uppercase opacity-70">{resource.type}</span>
-                          {resource.name}
-                        </button>
-                      ))}
+                    <div className="space-y-2">
+                      {availableResourceTypes.length > 1 && (
+                        <div className="flex gap-1.5 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedResourceType("all")}
+                            className={cn(
+                              "px-2 py-0.5 rounded text-xs font-medium capitalize transition-colors",
+                              selectedResourceType === "all"
+                                ? "bg-grey-800 text-white"
+                                : "bg-grey-100 text-grey-600 hover:bg-grey-200"
+                            )}
+                          >
+                            All ({availableResources.length})
+                          </button>
+                          {availableResourceTypes.map((type) => (
+                            <button
+                              key={type}
+                              type="button"
+                              onClick={() => setSelectedResourceType(type)}
+                              className={cn(
+                                "px-2 py-0.5 rounded text-xs font-medium capitalize transition-colors",
+                                selectedResourceType === type
+                                  ? "bg-grey-800 text-white"
+                                  : "bg-grey-100 text-grey-600 hover:bg-grey-200"
+                              )}
+                            >
+                              {type}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <div className="flex gap-2 flex-wrap max-h-40 overflow-y-auto">
+                        {filteredAvailableResources.map((resource) => (
+                          <button
+                            key={`${resource.type}:${resource.tag}`}
+                            type="button"
+                            onClick={() => {
+                              const scopeValue = resource.scopeValue;
+                              const newScope = newToken.scope.includes(scopeValue)
+                                ? newToken.scope.filter((s) => s !== scopeValue)
+                                : [...newToken.scope, scopeValue];
+                              setNewToken({ ...newToken, scope: newScope });
+                            }}
+                            className={cn(
+                              "px-3 py-1.5 rounded-md text-sm font-medium transition-colors flex items-center gap-1.5",
+                              newToken.scope.includes(resource.scopeValue)
+                                ? "bg-primary text-white"
+                                : "bg-grey-100 text-grey-600 hover:bg-grey-200"
+                            )}
+                          >
+                            <span className="text-[10px] uppercase opacity-70">{resource.type}</span>
+                            {resource.name}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   ) : (
                     <p className="text-sm text-grey-600 italic">
-                      No apps found in this product. Add apps to define scopes.
+                      No resources found in this product. You can scope this secret to the entire product above or leave scope empty for workspace-wide access.
                     </p>
                   )}
                 </div>
